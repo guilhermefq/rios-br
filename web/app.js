@@ -134,7 +134,7 @@
     baseScale: 100, // px per degree lat at zoom=1
     width: window.innerWidth,
     height: window.innerHeight,
-    dpr: Math.min(window.devicePixelRatio || 1, 2),
+    dpr: Math.min(window.devicePixelRatio || 1, 1.5),
     hovered: null, // { type: 'water'|'city', item }
     selected: null,
     isDragging: false,
@@ -143,15 +143,27 @@
     lastFrame: performance.now(),
     rafId: null,
     renderPending: false,
+    staticDirty: true,
+    sidebarCollapsed: false,
+    lastHitTestTime: 0,
   };
 
   // DOM elements
   const canvas = document.getElementById("map-canvas");
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d", { alpha: false });
+  // Offscreen static map cache (redrawn only on pan/zoom/filter/theme/tile-load)
+  const staticCanvas = document.createElement("canvas");
+  const sctx = staticCanvas.getContext("2d", { alpha: false });
   const tooltip = document.getElementById("tooltip");
+  const coordsEl = document.getElementById("coords-display");
   const locatorCanvas = document.getElementById("locator-canvas");
   const locatorCtx = locatorCanvas.getContext("2d");
   const audio = new window.HydroAudioEngine();
+
+  function invalidateStatic() {
+    state.staticDirty = true;
+    requestRender();
+  }
 
   // -------------------------------------------------------------------------
   // Satellite Tile Layer (Esri World Imagery XYZ Web Mercator)
@@ -183,6 +195,7 @@
     entry.img.crossOrigin = "anonymous";
     entry.img.onload = () => {
       entry.loaded = true;
+      if (state.filters.satelite) invalidateStatic();
     };
     entry.img.onerror = () => {
       entry.error = true;
@@ -196,7 +209,7 @@
     return entry;
   }
 
-  function drawSatelliteLayer(vMinLon, vMaxLon, vMinLat, vMaxLat) {
+  function drawSatelliteLayer(targetCtx, vMinLon, vMaxLon, vMinLat, vMaxLat) {
     const pxPerDegLon = state.baseScale * state.camera.zoom * COS_LAT;
     const rawZ = Math.log2((pxPerDegLon * 360) / 256);
     const z = Math.max(5, Math.min(13, Math.round(rawZ)));
@@ -207,8 +220,8 @@
     const yMin = Math.max(0, Math.floor(latToTileY(vMaxLat, z)));
     const yMax = Math.min(maxIdx, Math.floor(latToTileY(vMinLat, z)));
 
-    ctx.save();
-    ctx.globalAlpha = state.filters.sateliteOpacity;
+    targetCtx.save();
+    targetCtx.globalAlpha = state.filters.sateliteOpacity;
     for (let tx = xMin; tx <= xMax; tx++) {
       const lonW = tileXToLon(tx, z);
       const lonE = tileXToLon(tx + 1, z);
@@ -219,7 +232,7 @@
         const [sx1, sy1] = lonLatToScreen(lonE, latS);
         const tile = getSatelliteTile(z, tx, ty);
         if (tile.loaded) {
-          ctx.drawImage(tile.img, sx0, sy0, sx1 - sx0 + 0.6, sy1 - sy0 + 0.6);
+          targetCtx.drawImage(tile.img, sx0, sy0, sx1 - sx0 + 0.6, sy1 - sy0 + 0.6);
         } else if (z > 5) {
           // Fallback to parent tile while loading for smooth zooming
           const pz = z - 1;
@@ -230,12 +243,12 @@
           if (parent && parent.loaded) {
             const subX = (tx % 2) * 128;
             const subY = (ty % 2) * 128;
-            ctx.drawImage(parent.img, subX, subY, 128, 128, sx0, sy0, sx1 - sx0 + 0.6, sy1 - sy0 + 0.6);
+            targetCtx.drawImage(parent.img, subX, subY, 128, 128, sx0, sy0, sx1 - sx0 + 0.6, sy1 - sy0 + 0.6);
           }
         }
       }
     }
-    ctx.restore();
+    targetCtx.restore();
   }
 
   // -------------------------------------------------------------------------
@@ -251,22 +264,25 @@
     state.baseScale = Math.min(availW / spanLon, availH / spanLat) * 0.94;
   }
 
+  function getProjection() {
+    const s = state.baseScale * state.camera.zoom;
+    const cx = state.width * 0.5 + (state.width > 900 && !state.sidebarCollapsed ? 45 : 0);
+    const cy = state.height * 0.52;
+    return { s, sLon: s * COS_LAT, cx, cy, camLon: state.camera.lon, camLat: state.camera.lat };
+  }
+
   function lonLatToScreen(lon, lat) {
     const s = state.baseScale * state.camera.zoom;
-    const cx = state.width * 0.5 + (window.innerWidth > 900 && !document.getElementById("sidebar").classList.contains("collapsed") ? 45 : 0);
+    const cx = state.width * 0.5 + (state.width > 900 && !state.sidebarCollapsed ? 45 : 0);
     const cy = state.height * 0.52;
-    const x = cx + (lon - state.camera.lon) * COS_LAT * s;
-    const y = cy - (lat - state.camera.lat) * s;
-    return [x, y];
+    return [cx + (lon - state.camera.lon) * COS_LAT * s, cy - (lat - state.camera.lat) * s];
   }
 
   function screenToLonLat(x, y) {
     const s = state.baseScale * state.camera.zoom;
-    const cx = state.width * 0.5 + (window.innerWidth > 900 && !document.getElementById("sidebar").classList.contains("collapsed") ? 45 : 0);
+    const cx = state.width * 0.5 + (state.width > 900 && !state.sidebarCollapsed ? 45 : 0);
     const cy = state.height * 0.52;
-    const lon = state.camera.lon + (x - cx) / (COS_LAT * s);
-    const lat = state.camera.lat - (y - cy) / s;
-    return [lon, lat];
+    return [state.camera.lon + (x - cx) / (COS_LAT * s), state.camera.lat - (y - cy) / s];
   }
 
   function flyTo(lon, lat, zoom) {
@@ -284,14 +300,18 @@
   function resize() {
     state.width = window.innerWidth;
     state.height = window.innerHeight;
-    state.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.floor(state.width * state.dpr);
-    canvas.height = Math.floor(state.height * state.dpr);
+    state.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const pw = Math.floor(state.width * state.dpr);
+    const ph = Math.floor(state.height * state.dpr);
+    canvas.width = pw;
+    canvas.height = ph;
     canvas.style.width = state.width + "px";
     canvas.style.height = state.height + "px";
+    staticCanvas.width = pw;
+    staticCanvas.height = ph;
     computeBaseScale();
     updateScaleBar();
-    requestRender();
+    invalidateStatic();
   }
 
   // -------------------------------------------------------------------------
@@ -364,33 +384,60 @@
   }
 
   // -------------------------------------------------------------------------
-  // Rendering
+  // Rendering (Offscreen Static Cache + Batched 60 FPS Dynamic Overlay)
   // -------------------------------------------------------------------------
-  function drawRings(rings, fillStyle, strokeStyle, lineWidth, dash) {
-    ctx.beginPath();
-    for (const ring of rings) {
+  function drawRings(targetCtx, rings, proj, fillStyle, strokeStyle, lineWidth, dash) {
+    const { s, sLon, cx, cy, camLon, camLat } = proj;
+    targetCtx.beginPath();
+    for (let ri = 0; ri < rings.length; ri++) {
+      const ring = rings[ri];
       for (let i = 0; i < ring.length; i++) {
-        const [x, y] = lonLatToScreen(ring[i][0], ring[i][1]);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+        const x = cx + (ring[i][0] - camLon) * sLon;
+        const y = cy - (ring[i][1] - camLat) * s;
+        if (i === 0) targetCtx.moveTo(x, y);
+        else targetCtx.lineTo(x, y);
       }
-      ctx.closePath();
+      targetCtx.closePath();
     }
     if (fillStyle) {
-      ctx.fillStyle = fillStyle;
-      ctx.fill();
+      targetCtx.fillStyle = fillStyle;
+      targetCtx.fill();
     }
     if (strokeStyle) {
-      ctx.strokeStyle = strokeStyle;
-      ctx.lineWidth = lineWidth || 1;
-      if (dash) ctx.setLineDash(dash);
-      ctx.stroke();
-      if (dash) ctx.setLineDash([]);
+      targetCtx.strokeStyle = strokeStyle;
+      targetCtx.lineWidth = lineWidth || 1;
+      if (dash) targetCtx.setLineDash(dash);
+      targetCtx.stroke();
+      if (dash) targetCtx.setLineDash([]);
+    }
+  }
+
+  function traceLinesBatched(targetCtx, list, proj, minStepPx) {
+    const { s, sLon, cx, cy, camLon, camLat } = proj;
+    const minStep2 = minStepPx * minStepPx;
+    targetCtx.beginPath();
+    for (let fi = 0; fi < list.length; fi++) {
+      const lines = list[fi].l;
+      for (let li = 0; li < lines.length; li++) {
+        const line = lines[li];
+        const len = line.length;
+        let lastX = cx + (line[0][0] - camLon) * sLon;
+        let lastY = cy - (line[0][1] - camLat) * s;
+        targetCtx.moveTo(lastX, lastY);
+        for (let i = 1; i < len; i++) {
+          const x = cx + (line[i][0] - camLon) * sLon;
+          const y = cy - (line[i][1] - camLat) * s;
+          if (i === len - 1 || (x - lastX) * (x - lastX) + (y - lastY) * (y - lastY) >= minStep2) {
+            targetCtx.lineTo(x, y);
+            lastX = x;
+            lastY = y;
+          }
+        }
+      }
     }
   }
 
   function getPointAlongLine(line, cum, dist) {
-    // Binary search
     let lo = 0, hi = cum.length - 1;
     while (lo < hi - 1) {
       const mid = (lo + hi) >> 1;
@@ -402,29 +449,346 @@
     const x = line[lo][0] + (line[hi][0] - line[lo][0]) * t;
     const y = line[lo][1] + (line[hi][1] - line[lo][1]) * t;
     const dx = (line[hi][0] - line[lo][0]) * COS_LAT;
-    const dy = -(line[hi][1] - line[lo][1]); // screen Y is flipped
+    const dy = -(line[hi][1] - line[lo][1]);
     return [x, y, Math.atan2(dy, dx)];
   }
 
-  function drawChevron(x, y, angle, size, color) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(angle);
-    ctx.beginPath();
-    ctx.moveTo(-size * 0.7, -size * 0.58);
-    ctx.lineTo(size * 0.75, 0);
-    ctx.lineTo(-size * 0.7, size * 0.58);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = Math.max(1.3, size * 0.28);
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.stroke();
-    ctx.restore();
+  function addChevronToPath(targetCtx, x, y, angle, size) {
+    const c = Math.cos(angle);
+    const sn = Math.sin(angle);
+    const bx = -size * 0.7;
+    const by = size * 0.58;
+    const tipX = size * 0.75;
+    targetCtx.moveTo(x + bx * c + by * sn, y + bx * sn - by * c);
+    targetCtx.lineTo(x + tipX * c, y + tipX * sn);
+    targetCtx.lineTo(x + bx * c - by * sn, y + bx * sn + by * c);
+  }
+
+  function renderStatic() {
+    const T = THEMES[state.theme];
+    const zoom = state.camera.zoom;
+    const proj = getProjection();
+    const { s, sLon, cx, cy, camLon, camLat } = proj;
+
+    sctx.save();
+    sctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+
+    // Background
+    sctx.fillStyle = T.bg;
+    sctx.fillRect(0, 0, state.width, state.height);
+
+    // Viewport geographic bounds for fast culling & satellite tiles
+    const [vMinLon, vMaxLat] = screenToLonLat(-40, -40);
+    const [vMaxLon, vMinLat] = screenToLonLat(state.width + 40, state.height + 40);
+
+    // 0. Optional Satellite Imagery Layer (Esri World Imagery)
+    if (state.filters.satelite) {
+      drawSatelliteLayer(sctx, vMinLon, vMaxLon, vMinLat, vMaxLat);
+      sctx.fillStyle = state.theme === "dark" ? "rgba(5, 14, 24, 0.28)" : "rgba(255, 255, 255, 0.12)";
+      sctx.fillRect(0, 0, state.width, state.height);
+    }
+
+    // Subtle lat/lon graticule
+    sctx.strokeStyle = state.filters.satelite ? "rgba(255, 255, 255, 0.12)" : T.grid;
+    sctx.lineWidth = 1;
+    sctx.beginPath();
+    for (let lon = -60; lon <= -48; lon += 2) {
+      const x = cx + (lon - camLon) * sLon;
+      sctx.moveTo(x, cy - (-15 - camLat) * s);
+      sctx.lineTo(x, cy - (-26 - camLat) * s);
+    }
+    for (let lat = -25; lat <= -16; lat += 2) {
+      const y = cy - (lat - camLat) * s;
+      sctx.moveTo(cx + (-60 - camLon) * sLon, y);
+      sctx.lineTo(cx + (-48 - camLon) * sLon, y);
+    }
+    sctx.stroke();
+
+    // 1. MS State Silhouette
+    if (state.data.boundary) {
+      const msFill = state.filters.satelite ? null : T.msFill;
+      const msBorder = state.filters.satelite ? "rgba(255, 255, 255, 0.82)" : T.msBorder;
+      drawRings(sctx, state.data.boundary.rings, proj, msFill, msBorder, state.filters.satelite ? 2.2 : 1.8);
+    }
+
+    // 2. Hydrogeology / Aquifers
+    if (state.filters.hidrogeo && state.data.hidrogeo.length) {
+      for (const h of state.data.hidrogeo) {
+        const col = AQUIFER_COLORS[h.nome] || "rgba(148,163,184,0.22)";
+        drawRings(sctx, h.rings, proj, col, null, 0);
+      }
+    }
+
+    // 3. 15 Sub-basins
+    for (const b of state.data.bacias) {
+      const isRegMatch = state.filters.regiao === "all" || b.regiao === state.filters.regiao;
+      const isBaciaMatch = state.filters.baciaNo === "all" || String(b.no) === String(state.filters.baciaNo);
+      const active = isRegMatch && isBaciaMatch;
+      const fill = active
+        ? (b.regiao === "Paraguai" ? T.baciaParaguaiFill : T.baciaParanaFill)
+        : null;
+      const stroke = state.filters.baciasBorders
+        ? (active && state.filters.baciaNo !== "all"
+            ? (b.regiao === "Paraguai" ? T.paraguaiMain : T.paranaMain)
+            : T.baciaBorder)
+        : null;
+      const lw = active && state.filters.baciaNo !== "all" ? 2.2 : 1;
+      drawRings(sctx, b.rings, proj, fill, stroke, lw, active && state.filters.baciaNo !== "all" ? null : [4, 4]);
+    }
+
+    // 4. Pantanal / Flooded Areas
+    if (state.filters.pantanal && state.data.pantanal) {
+      drawRings(sctx, state.data.pantanal.rings, proj, T.pantanalFill, T.pantanalStroke, 0.7);
+    }
+
+    // 5. Water bodies (Massas d'Água)
+    if (state.filters.massas && state.data.massas.length) {
+      for (const m of state.data.massas) {
+        drawRings(sctx, m.rings, proj, T.massaFill, T.massaStroke, 0.8);
+      }
+    }
+
+    // 6. Batched Watercourses (4 strokes per minor tier, 6 strokes for main rivers)
+    const collectVisible = (list) => {
+      const vis = [];
+      for (let i = 0; i < list.length; i++) {
+        const f = list[i];
+        if (!matchesFilter(f)) continue;
+        const b = f._bbox;
+        if (b[2] < vMinLon || b[0] > vMaxLon || b[3] < vMinLat || b[1] > vMaxLat) continue;
+        vis.push(f);
+      }
+      return vis;
+    };
+
+    const drawBatchedMinor = (list, paraguaiCol, paranaCol, lw, minStepPx) => {
+      const vis = collectVisible(list);
+      if (!vis.length) return vis;
+      const buckets = { pP: [], pI: [], rP: [], rI: [] };
+      for (let i = 0; i < vis.length; i++) {
+        const f = vis[i];
+        const key = (f.rg === "Paraguai" ? "p" : "r") + (f.r === "I" ? "I" : "P");
+        buckets[key].push(f);
+      }
+      sctx.lineWidth = lw;
+      sctx.lineCap = "round";
+      sctx.lineJoin = "round";
+      const specs = [
+        [buckets.pP, paraguaiCol, null],
+        [buckets.pI, paraguaiCol, [4, 3]],
+        [buckets.rP, paranaCol, null],
+        [buckets.rI, paranaCol, [4, 3]],
+      ];
+      for (const [arr, col, dash] of specs) {
+        if (!arr.length) continue;
+        traceLinesBatched(sctx, arr, proj, minStepPx);
+        sctx.strokeStyle = col;
+        if (dash) sctx.setLineDash(dash);
+        sctx.stroke();
+        if (dash) sctx.setLineDash([]);
+      }
+      return vis;
+    };
+
+    const visCorregos = state.filters.corregos
+      ? drawBatchedMinor(state.data.corregos, T.paraguaiCor, T.paranaCor, 0.8 * Math.min(1.4, 0.75 + zoom * 0.12), zoom < 2 ? 2.5 : 1.2)
+      : [];
+    const visAfluentes = state.filters.afluentes
+      ? drawBatchedMinor(state.data.afluentes, T.paraguaiAfl, T.paranaAfl, 1.25 * Math.min(1.5, 0.8 + zoom * 0.14), zoom < 2 ? 2.0 : 1.0)
+      : [];
+
+    const visPrincipais = state.filters.principais ? collectVisible(state.data.principais) : [];
+    if (visPrincipais.length) {
+      const pNormal = [], pHuge = [], rNormal = [], rHuge = [];
+      for (const f of visPrincipais) {
+        const huge = f.n === "Rio Paraná" || f.n === "Rio Paraguai";
+        if (f.rg === "Paraguai") (huge ? pHuge : pNormal).push(f);
+        else (huge ? rHuge : rNormal).push(f);
+      }
+      const zoomMul = Math.min(1.6, 0.85 + zoom * 0.16);
+      const drawMainGroup = (arr, coreCol, glowCol, baseLw) => {
+        if (!arr.length) return;
+        const lw = baseLw * zoomMul;
+        traceLinesBatched(sctx, arr, proj, 1.0);
+        sctx.lineCap = "round";
+        sctx.lineJoin = "round";
+        // Glow pass
+        sctx.strokeStyle = glowCol;
+        sctx.lineWidth = lw + 4.5;
+        sctx.stroke();
+        // Core pass (reuses same path!)
+        sctx.strokeStyle = coreCol;
+        sctx.lineWidth = lw;
+        sctx.stroke();
+      };
+      drawMainGroup(pNormal, T.paraguaiMain, T.paraguaiGlow, 2.3);
+      drawMainGroup(rNormal, T.paranaMain, T.paranaGlow, 2.3);
+      drawMainGroup(pHuge, T.paraguaiMain, T.paraguaiGlow, 3.4);
+      drawMainGroup(rHuge, T.paranaMain, T.paranaGlow, 3.4);
+    }
+
+    // Batched Directional Flow Arrows (chevrons) — 2 strokes total!
+    if (state.filters.flowArrows) {
+      const drawArrowsFor = (visList, tierKind) => {
+        if (!visList.length) return;
+        const arrowSpacingDeg = (tierKind === "principal" ? 0.55 : 0.35) / Math.max(1, zoom * 0.75);
+        const size = tierKind === "principal" ? 5.2 : 3.8;
+        for (const reg of ["Paraguai", "Paraná"]) {
+          sctx.beginPath();
+          let any = false;
+          for (let fi = 0; fi < visList.length; fi++) {
+            const f = visList[fi];
+            if (f.rg !== reg) continue;
+            for (let li = 0; li < f.l.length; li++) {
+              const line = f.l[li];
+              const { cum, total } = f._meta[li];
+              if (total < 0.08) continue;
+              const count = Math.max(1, Math.floor(total / arrowSpacingDeg));
+              for (let k = 1; k <= count; k++) {
+                const dist = (k / (count + 1)) * total;
+                const [lon, lat, ang] = getPointAlongLine(line, cum, dist);
+                const sx = cx + (lon - camLon) * sLon;
+                const sy = cy - (lat - camLat) * s;
+                if (sx < -20 || sx > state.width + 20 || sy < -20 || sy > state.height + 20) continue;
+                addChevronToPath(sctx, sx, sy, ang, size);
+                any = true;
+              }
+            }
+          }
+          if (any) {
+            sctx.strokeStyle = reg === "Paraguai" ? T.paraguaiParticle : T.paranaParticle;
+            sctx.lineWidth = Math.max(1.3, size * 0.28);
+            sctx.lineCap = "round";
+            sctx.lineJoin = "round";
+            sctx.stroke();
+          }
+        }
+      };
+      drawArrowsFor(visPrincipais, "principal");
+      if (zoom >= 2.2) drawArrowsFor(visAfluentes, "afluente");
+      if (zoom >= 4.5) drawArrowsFor(visCorregos, "corrego");
+    }
+
+    // 7. Sub-basin labels
+    if (state.filters.baciasBorders && zoom < 3.2) {
+      sctx.font = `600 ${Math.round(10 + zoom * 1.2)}px Inter, sans-serif`;
+      sctx.textAlign = "center";
+      sctx.textBaseline = "middle";
+      sctx.fillStyle = T.baciaLabel;
+      for (const b of state.data.bacias) {
+        if (state.filters.regiao !== "all" && b.regiao !== state.filters.regiao) continue;
+        if (state.filters.baciaNo !== "all" && String(b.no) !== String(state.filters.baciaNo)) continue;
+        const sx = cx + (b.center[0] - camLon) * sLon;
+        const sy = cy - (b.center[1] - camLat) * s;
+        sctx.fillText(`${b.nome.toUpperCase()} (${b.no})`, sx, sy);
+      }
+    }
+
+    // 8. River Labels
+    if (state.filters.riverLabels) {
+      sctx.textAlign = "center";
+      sctx.textBaseline = "middle";
+      const drawnBoxes = [];
+      const tryLabel = (text, lon, lat, color, font) => {
+        const sx = cx + (lon - camLon) * sLon;
+        const sy = cy - (lat - camLat) * s;
+        if (sx < 30 || sx > state.width - 30 || sy < 70 || sy > state.height - 30) return;
+        sctx.font = font;
+        const w = sctx.measureText(text).width + 10;
+        const h = 14;
+        for (let i = 0; i < drawnBoxes.length; i++) {
+          const b = drawnBoxes[i];
+          if (Math.abs(sx - b[0]) < (w + b[2]) * 0.5 && Math.abs(sy - b[1]) < (h + b[3]) * 0.5) return;
+        }
+        drawnBoxes.push([sx, sy, w, h]);
+        sctx.lineWidth = 3.2;
+        sctx.strokeStyle = T.labelHalo;
+        sctx.strokeText(text, sx, sy);
+        sctx.fillStyle = color;
+        sctx.fillText(text, sx, sy);
+      };
+
+      for (const f of visPrincipais) {
+        if (f.km < 85 && zoom < 1.8) continue;
+        const col = f.rg === "Paraguai" ? T.riverLabelParaguai : T.riverLabelParana;
+        tryLabel(f.n, f._labelPt[0], f._labelPt[1], col, "italic 600 11px Inter, sans-serif");
+      }
+      if (zoom >= 2.6) {
+        for (const f of visAfluentes) {
+          if (f.km < 30) continue;
+          const col = f.rg === "Paraguai" ? T.riverLabelParaguai : T.riverLabelParana;
+          tryLabel(f.n, f._labelPt[0], f._labelPt[1], col, "italic 500 10px Inter, sans-serif");
+        }
+      }
+    }
+
+    // 9. Urban Centers (Capital, Polos Regionais, Municípios)
+    if (state.filters.cidades) {
+      sctx.textAlign = "left";
+      sctx.textBaseline = "middle";
+      const cityLabelBoxes = [];
+      for (const c of state.data.cidades) {
+        if (!cityMatchesFilter(c)) continue;
+        const sx = cx + (c.lon - camLon) * sLon;
+        const sy = cy - (c.lat - camLat) * s;
+        if (sx < -20 || sx > state.width + 20 || sy < -20 || sy > state.height + 20) continue;
+
+        const r = c.tier === "capital" ? 6.5 : (c.tier === "polo" ? 4.3 : 2.8);
+        const fill = c.tier === "capital" ? T.cityCapital : (c.tier === "polo" ? T.cityPolo : T.cityMuni);
+
+        if (c.tier === "capital") {
+          sctx.beginPath();
+          sctx.arc(sx, sy, r + 4.5, 0, Math.PI * 2);
+          sctx.strokeStyle = fill;
+          sctx.lineWidth = 1.6;
+          sctx.stroke();
+        }
+
+        sctx.beginPath();
+        sctx.arc(sx, sy, r, 0, Math.PI * 2);
+        sctx.fillStyle = fill;
+        sctx.fill();
+        sctx.lineWidth = 1.6;
+        sctx.strokeStyle = T.cityStroke;
+        sctx.stroke();
+
+        const showName = c.tier === "capital" || (c.tier === "polo" && zoom >= 0.95) || (c.tier === "municipio" && zoom >= 2.3);
+        if (showName) {
+          sctx.font = c.tier === "capital" ? "700 12px Inter, sans-serif" : (c.tier === "polo" ? "600 10.5px Inter, sans-serif" : "500 9.5px Inter, sans-serif");
+          const lx = sx + r + 5;
+          const lw = sctx.measureText(c.nome).width + 6;
+          const lh = 13;
+          let collides = false;
+          if (c.tier !== "capital") {
+            for (let i = 0; i < cityLabelBoxes.length; i++) {
+              const b = cityLabelBoxes[i];
+              if (lx < b[0] + b[2] && lx + lw > b[0] && Math.abs(sy - b[1]) < (lh + b[3]) * 0.5) {
+                collides = true;
+                break;
+              }
+            }
+          }
+          if (!collides) {
+            cityLabelBoxes.push([lx, sy, lw, lh]);
+            sctx.lineWidth = 3.2;
+            sctx.strokeStyle = T.labelHalo;
+            sctx.strokeText(c.nome, lx, sy);
+            sctx.fillStyle = T.labelText;
+            sctx.fillText(c.nome, lx, sy);
+          }
+        }
+      }
+    }
+
+    // Store visible lists for fast dynamic particle pass
+    state._visPrincipais = visPrincipais;
+    state._visAfluentes = visAfluentes;
+    state.staticDirty = false;
+    sctx.restore();
   }
 
   function render() {
     const T = THEMES[state.theme];
-    const zoom = state.camera.zoom;
 
     // Smooth camera animation
     if (state.camera.animating) {
@@ -442,317 +806,108 @@
         state.camera.zoom = state.camera.targetZoom;
         state.camera.animating = false;
       }
+      state.staticDirty = true;
       updateScaleBar();
     }
 
+    if (state.staticDirty) {
+      renderStatic();
+    }
+
+    // 1. Instant GPU blit of cached static map (device pixels)
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(staticCanvas, 0, 0);
+
+    // 2. Lightweight dynamic overlay (hover/selection + batched flow particles)
+    const hasParticles = state.filters.flowParticles;
+    const hasHighlight = !!(state.selected || state.hovered);
+    if (!hasParticles && !hasHighlight) return;
+
+    const zoom = state.camera.zoom;
+    const proj = getProjection();
+    const { s, sLon, cx, cy, camLon, camLat } = proj;
+
     ctx.save();
-    ctx.scale(state.dpr, state.dpr);
+    ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
 
-    // Background
-    ctx.fillStyle = T.bg;
-    ctx.fillRect(0, 0, state.width, state.height);
-
-    // Viewport geographic bounds for fast culling & satellite tiles
-    const [vMinLon, vMaxLat] = screenToLonLat(-40, -40);
-    const [vMaxLon, vMinLat] = screenToLonLat(state.width + 40, state.height + 40);
-
-    // 0. Optional Satellite Imagery Layer (Esri World Imagery)
-    if (state.filters.satelite) {
-      drawSatelliteLayer(vMinLon, vMaxLon, vMinLat, vMaxLat);
-      // Subtle contrast scrim so hydrography pops crisply over imagery
-      ctx.fillStyle = state.theme === "dark" ? "rgba(5, 14, 24, 0.28)" : "rgba(255, 255, 255, 0.12)";
-      ctx.fillRect(0, 0, state.width, state.height);
-    }
-
-    // Subtle lat/lon graticule
-    ctx.strokeStyle = state.filters.satelite ? "rgba(255, 255, 255, 0.12)" : T.grid;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let lon = -60; lon <= -48; lon += 2) {
-      const [x1, y1] = lonLatToScreen(lon, -15);
-      const [x2, y2] = lonLatToScreen(lon, -26);
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-    }
-    for (let lat = -25; lat <= -16; lat += 2) {
-      const [x1, y1] = lonLatToScreen(-60, lat);
-      const [x2, y2] = lonLatToScreen(-48, lat);
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-    }
-    ctx.stroke();
-
-    // 1. MS State Silhouette
-    if (state.data.boundary) {
-      const msFill = state.filters.satelite ? null : T.msFill;
-      const msBorder = state.filters.satelite ? "rgba(255, 255, 255, 0.82)" : T.msBorder;
-      drawRings(state.data.boundary.rings, msFill, msBorder, state.filters.satelite ? 2.2 : 1.8);
-    }
-
-    // 2. Hydrogeology / Aquifers (optional layer)
-    if (state.filters.hidrogeo && state.data.hidrogeo.length) {
-      for (const h of state.data.hidrogeo) {
-        const col = AQUIFER_COLORS[h.nome] || "rgba(148,163,184,0.22)";
-        drawRings(h.rings, col, null, 0);
-      }
-    }
-
-    // 3. 15 Sub-basins
-    for (const b of state.data.bacias) {
-      const isRegMatch = state.filters.regiao === "all" || b.regiao === state.filters.regiao;
-      const isBaciaMatch = state.filters.baciaNo === "all" || String(b.no) === String(state.filters.baciaNo);
-      const active = isRegMatch && isBaciaMatch;
-      const fill = active
-        ? (b.regiao === "Paraguai" ? T.baciaParaguaiFill : T.baciaParanaFill)
-        : "transparent";
-      const stroke = state.filters.baciasBorders
-        ? (active && state.filters.baciaNo !== "all"
-            ? (b.regiao === "Paraguai" ? T.paraguaiMain : T.paranaMain)
-            : T.baciaBorder)
-        : null;
-      const lw = active && state.filters.baciaNo !== "all" ? 2.2 : 1;
-      drawRings(b.rings, fill, stroke, lw, active && state.filters.baciaNo !== "all" ? null : [4, 4]);
-    }
-
-    // 4. Pantanal / Flooded Areas
-    if (state.filters.pantanal && state.data.pantanal) {
-      drawRings(state.data.pantanal.rings, T.pantanalFill, T.pantanalStroke, 0.7);
-    }
-
-    // 5. Water bodies (Massas d'Água)
-    if (state.filters.massas && state.data.massas.length) {
-      for (const m of state.data.massas) {
-        drawRings(m.rings, T.massaFill, T.massaStroke, 0.8);
-      }
-    }
-
-    // 6. Watercourses: Córregos -> Afluentes -> Rios Principais
-    const drawWaterTier = (list, tierKind) => {
-      for (const f of list) {
-        if (!matchesFilter(f)) continue;
-        const [bx0, by0, bx1, by1] = f._bbox;
-        if (bx1 < vMinLon || bx0 > vMaxLon || by1 < vMinLat || by0 > vMaxLat) continue;
-
-        const isSel = state.selected && state.selected.type === "water" && state.selected.item === f;
-        const isHov = state.hovered && state.hovered.type === "water" && state.hovered.item === f;
-        const isParaguai = f.rg === "Paraguai";
-
-        let stroke, lw;
-        if (isSel || isHov) {
-          stroke = T.highlight;
-          lw = tierKind === "principal" ? 4.4 : (tierKind === "afluente" ? 3.2 : 2.4);
-        } else if (tierKind === "principal") {
-          stroke = isParaguai ? T.paraguaiMain : T.paranaMain;
-          lw = (f.n === "Rio Paraná" || f.n === "Rio Paraguai" ? 3.4 : 2.3) * Math.min(1.6, 0.85 + zoom * 0.16);
-        } else if (tierKind === "afluente") {
-          stroke = isParaguai ? T.paraguaiAfl : T.paranaAfl;
-          lw = 1.25 * Math.min(1.5, 0.8 + zoom * 0.14);
-        } else {
-          stroke = isParaguai ? T.paraguaiCor : T.paranaCor;
-          lw = 0.8 * Math.min(1.4, 0.75 + zoom * 0.12);
-        }
-
-        // Subtle glow for main rivers or highlighted
-        if (tierKind === "principal" || isSel || isHov) {
-          ctx.save();
-          ctx.beginPath();
-          for (const line of f.l) {
-            for (let i = 0; i < line.length; i++) {
-              const [sx, sy] = lonLatToScreen(line[i][0], line[i][1]);
-              if (i === 0) ctx.moveTo(sx, sy);
-              else ctx.lineTo(sx, sy);
-            }
-          }
-          ctx.strokeStyle = isSel || isHov ? "rgba(253, 224, 71, 0.35)" : (isParaguai ? T.paraguaiGlow : T.paranaGlow);
-          ctx.lineWidth = lw + 4.5;
-          ctx.lineCap = "round";
-          ctx.lineJoin = "round";
-          ctx.stroke();
-          ctx.restore();
-        }
-
-        // Core river line
-        ctx.beginPath();
-        for (const line of f.l) {
-          for (let i = 0; i < line.length; i++) {
-            const [sx, sy] = lonLatToScreen(line[i][0], line[i][1]);
-            if (i === 0) ctx.moveTo(sx, sy);
-            else ctx.lineTo(sx, sy);
-          }
-        }
-        ctx.strokeStyle = stroke;
-        ctx.lineWidth = lw;
+    // Dynamic highlight for hovered / selected watercourse or city
+    const drawHighlightItem = (hit) => {
+      if (!hit) return;
+      if (hit.type === "water") {
+        const f = hit.item;
+        const lw = f.t === "principal" ? 4.4 : (f.t === "afluente" || f.t === "ribeirao" ? 3.2 : 2.4);
+        traceLinesBatched(ctx, [f], proj, 0.8);
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
-        if (f.r === "I" && tierKind !== "principal") {
-          ctx.setLineDash([4, 3]);
-        }
+        ctx.strokeStyle = "rgba(253, 224, 71, 0.38)";
+        ctx.lineWidth = lw + 5;
         ctx.stroke();
-        if (f.r === "I" && tierKind !== "principal") {
-          ctx.setLineDash([]);
-        }
-
-        // Directional flow arrows & animated water particles (strictly upstream -> downstream)
-        const showArrows = state.filters.flowArrows && (
-          tierKind === "principal" || isSel || isHov || (tierKind === "afluente" && zoom >= 2.2) || (tierKind === "corrego" && zoom >= 4.5)
-        );
-        const showParticles = state.filters.flowParticles && (
-          tierKind === "principal" || isSel || isHov || (tierKind === "afluente" && zoom >= 1.8)
-        );
-
-        if (showArrows || showParticles) {
-          const arrowSpacingDeg = (tierKind === "principal" ? 0.55 : 0.35) / Math.max(1, zoom * 0.75);
-          const particleSpacingDeg = (tierKind === "principal" ? 0.42 : 0.32) / Math.max(1, zoom * 0.7);
-          const pColor = isSel || isHov ? "#ffffff" : (isParaguai ? T.paraguaiParticle : T.paranaParticle);
-          const aColor = isSel || isHov ? "#fde047" : (isParaguai ? T.paraguaiParticle : T.paranaParticle);
-
-          for (let li = 0; li < f.l.length; li++) {
-            const line = f.l[li];
-            const { cum, total } = f._meta[li];
-            if (total < 0.08) continue;
-
-            if (showArrows) {
-              const count = Math.max(1, Math.floor(total / arrowSpacingDeg));
-              for (let k = 1; k <= count; k++) {
-                const dist = (k / (count + 1)) * total;
-                const [lon, lat, ang] = getPointAlongLine(line, cum, dist);
-                const [sx, sy] = lonLatToScreen(lon, lat);
-                if (sx < -20 || sx > state.width + 20 || sy < -20 || sy > state.height + 20) continue;
-                drawChevron(sx, sy, ang, tierKind === "principal" ? 5.2 : 3.8, aColor);
-              }
-            }
-
-            if (showParticles) {
-              const offset = (state.flowPhase * 0.38) % particleSpacingDeg;
-              for (let dist = offset; dist < total; dist += particleSpacingDeg) {
-                const [lon, lat] = getPointAlongLine(line, cum, dist);
-                const [sx, sy] = lonLatToScreen(lon, lat);
-                if (sx < -10 || sx > state.width + 10 || sy < -10 || sy > state.height + 10) continue;
-                ctx.beginPath();
-                ctx.arc(sx, sy, tierKind === "principal" ? 2.2 : 1.5, 0, Math.PI * 2);
-                ctx.fillStyle = pColor;
-                ctx.fill();
-              }
-            }
-          }
-        }
+        ctx.strokeStyle = T.highlight;
+        ctx.lineWidth = lw;
+        ctx.stroke();
+      } else if (hit.type === "city") {
+        const c = hit.item;
+        const sx = cx + (c.lon - camLon) * sLon;
+        const sy = cy - (c.lat - camLat) * s;
+        const r = c.tier === "capital" ? 6.5 : (c.tier === "polo" ? 4.3 : 2.8);
+        ctx.beginPath();
+        ctx.arc(sx, sy, r + 5, 0, Math.PI * 2);
+        ctx.strokeStyle = T.highlight;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.fillStyle = T.highlight;
+        ctx.fill();
+        ctx.font = "700 11.5px Inter, sans-serif";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = T.labelHalo;
+        ctx.strokeText(c.nome, sx + r + 5, sy);
+        ctx.fillStyle = T.labelText;
+        ctx.fillText(c.nome, sx + r + 5, sy);
       }
     };
 
-    if (state.filters.corregos) drawWaterTier(state.data.corregos, "corrego");
-    if (state.filters.afluentes) drawWaterTier(state.data.afluentes, "afluente");
-    if (state.filters.principais) drawWaterTier(state.data.principais, "principal");
-
-    // 7. Sub-basin labels (subtle background watermark)
-    if (state.filters.baciasBorders && zoom < 3.2) {
-      ctx.font = `600 ${Math.round(10 + zoom * 1.2)}px Inter, sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      for (const b of state.data.bacias) {
-        if (state.filters.regiao !== "all" && b.regiao !== state.filters.regiao) continue;
-        if (state.filters.baciaNo !== "all" && String(b.no) !== String(state.filters.baciaNo)) continue;
-        const [sx, sy] = lonLatToScreen(b.center[0], b.center[1]);
-        ctx.fillStyle = T.baciaLabel;
-        ctx.fillText(`${b.nome.toUpperCase()} (${b.no})`, sx, sy);
-      }
+    if (state.selected) drawHighlightItem(state.selected);
+    if (state.hovered && (!state.selected || state.hovered.item !== state.selected.item)) {
+      drawHighlightItem(state.hovered);
     }
 
-    // 8. River Labels
-    if (state.filters.riverLabels) {
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      const drawnBoxes = [];
-      const tryLabel = (text, lon, lat, color, font) => {
-        const [sx, sy] = lonLatToScreen(lon, lat);
-        if (sx < 30 || sx > state.width - 30 || sy < 70 || sy > state.height - 30) return;
-        ctx.font = font;
-        const w = ctx.measureText(text).width + 10;
-        const h = 14;
-        for (const [bx, by, bw, bh] of drawnBoxes) {
-          if (Math.abs(sx - bx) < (w + bw) * 0.5 && Math.abs(sy - by) < (h + bh) * 0.5) return;
-        }
-        drawnBoxes.push([sx, sy, w, h]);
-        ctx.lineWidth = 3.2;
-        ctx.strokeStyle = T.labelHalo;
-        ctx.strokeText(text, sx, sy);
-        ctx.fillStyle = color;
-        ctx.fillText(text, sx, sy);
-      };
-
-      if (state.filters.principais) {
-        for (const f of state.data.principais) {
-          if (!matchesFilter(f)) continue;
-          if (f.km < 85 && zoom < 1.8) continue;
-          const col = f.rg === "Paraguai" ? T.riverLabelParaguai : T.riverLabelParana;
-          tryLabel(f.n, f._labelPt[0], f._labelPt[1], col, "italic 600 11px Inter, sans-serif");
-        }
-      }
-      if (state.filters.afluentes && zoom >= 2.6) {
-        for (const f of state.data.afluentes) {
-          if (!matchesFilter(f) || f.km < 30) continue;
-          const col = f.rg === "Paraguai" ? T.riverLabelParaguai : T.riverLabelParana;
-          tryLabel(f.n, f._labelPt[0], f._labelPt[1], col, "italic 500 10px Inter, sans-serif");
-        }
-      }
-    }
-
-    // 9. Urban Centers (Capital, Polos Regionais, Municípios)
-    if (state.filters.cidades) {
-      ctx.textAlign = "left";
-      ctx.textBaseline = "middle";
-      const cityLabelBoxes = [];
-      for (const c of state.data.cidades) {
-        if (!cityMatchesFilter(c)) continue;
-        const [sx, sy] = lonLatToScreen(c.lon, c.lat);
-        if (sx < -20 || sx > state.width + 20 || sy < -20 || sy > state.height + 20) continue;
-
-        const isSel = state.selected && state.selected.type === "city" && state.selected.item === c;
-        const isHov = state.hovered && state.hovered.type === "city" && state.hovered.item === c;
-
-        const r = c.tier === "capital" ? 6.5 : (c.tier === "polo" ? 4.3 : 2.8);
-        const fill = isSel || isHov ? T.highlight : (c.tier === "capital" ? T.cityCapital : (c.tier === "polo" ? T.cityPolo : T.cityMuni));
-
-        if (c.tier === "capital" || isSel || isHov) {
+    // Batched animated flow particles (2 fill() calls total!)
+    if (hasParticles) {
+      const drawParticlesBatch = (visList, tierKind) => {
+        if (!visList || !visList.length) return;
+        const spacingDeg = (tierKind === "principal" ? 0.42 : 0.32) / Math.max(1, zoom * 0.7);
+        const offset = (state.flowPhase * 0.38) % spacingDeg;
+        const rad = tierKind === "principal" ? 2.1 : 1.4;
+        const diam = rad * 2;
+        for (const reg of ["Paraguai", "Paraná"]) {
+          ctx.fillStyle = reg === "Paraguai" ? T.paraguaiParticle : T.paranaParticle;
           ctx.beginPath();
-          ctx.arc(sx, sy, r + 4.5, 0, Math.PI * 2);
-          ctx.strokeStyle = fill;
-          ctx.lineWidth = 1.6;
-          ctx.stroke();
-        }
-
-        ctx.beginPath();
-        ctx.arc(sx, sy, r, 0, Math.PI * 2);
-        ctx.fillStyle = fill;
-        ctx.fill();
-        ctx.lineWidth = 1.6;
-        ctx.strokeStyle = T.cityStroke;
-        ctx.stroke();
-
-        const showName = c.tier === "capital" || isSel || isHov || (c.tier === "polo" && zoom >= 0.95) || (c.tier === "municipio" && zoom >= 2.3);
-        if (showName) {
-          ctx.font = c.tier === "capital" ? "700 12px Inter, sans-serif" : (c.tier === "polo" ? "600 10.5px Inter, sans-serif" : "500 9.5px Inter, sans-serif");
-          const lx = sx + r + 5;
-          const lw = ctx.measureText(c.nome).width + 6;
-          const lh = 13;
-          let collides = false;
-          if (c.tier !== "capital" && !isSel && !isHov) {
-            for (const [bx, by, bw, bh] of cityLabelBoxes) {
-              if (lx < bx + bw && lx + lw > bx && Math.abs(sy - by) < (lh + bh) * 0.5) {
-                collides = true;
-                break;
+          for (let fi = 0; fi < visList.length; fi++) {
+            const f = visList[fi];
+            if (f.rg !== reg) continue;
+            for (let li = 0; li < f.l.length; li++) {
+              const line = f.l[li];
+              const { cum, total } = f._meta[li];
+              if (total < 0.08) continue;
+              for (let dist = offset; dist < total; dist += spacingDeg) {
+                const [lon, lat] = getPointAlongLine(line, cum, dist);
+                const sx = cx + (lon - camLon) * sLon;
+                const sy = cy - (lat - camLat) * s;
+                if (sx < -6 || sx > state.width + 6 || sy < -6 || sy > state.height + 6) continue;
+                ctx.rect(sx - rad, sy - rad, diam, diam);
               }
             }
           }
-          if (!collides) {
-            cityLabelBoxes.push([lx, sy, lw, lh]);
-            ctx.lineWidth = 3.2;
-            ctx.strokeStyle = T.labelHalo;
-            ctx.strokeText(c.nome, lx, sy);
-            ctx.fillStyle = T.labelText;
-            ctx.fillText(c.nome, lx, sy);
-          }
+          ctx.fill();
         }
-      }
+      };
+
+      drawParticlesBatch(state._visPrincipais, "principal");
+      if (zoom >= 1.8) drawParticlesBatch(state._visAfluentes, "afluente");
     }
 
     ctx.restore();
@@ -885,14 +1040,19 @@
   }
 
   function hitTest(sx, sy) {
-    // 1. Check cities first
+    const proj = getProjection();
+    const { s, sLon, cx, cy, camLon, camLat } = proj;
+
+    // 1. Check cities first (inline projection)
     if (state.filters.cidades) {
       let bestCity = null;
-      let bestD2 = 11 * 11;
-      for (const c of state.data.cidades) {
+      let bestD2 = 121;
+      for (let i = 0; i < state.data.cidades.length; i++) {
+        const c = state.data.cidades[i];
         if (!cityMatchesFilter(c)) continue;
-        const [cx, cy] = lonLatToScreen(c.lon, c.lat);
-        const d2 = (sx - cx) ** 2 + (sy - cy) ** 2;
+        const dx = sx - (cx + (c.lon - camLon) * sLon);
+        const dy = sy - (cy - (c.lat - camLat) * s);
+        const d2 = dx * dx + dy * dy;
         if (d2 < bestD2) {
           bestD2 = d2;
           bestCity = c;
@@ -901,26 +1061,36 @@
       if (bestCity) return { type: "city", item: bestCity };
     }
 
-    // 2. Check watercourses (principais -> afluentes -> córregos)
-    const [lon, lat] = screenToLonLat(sx, sy);
-    const padDeg = 10 / (state.baseScale * state.camera.zoom);
+    // 2. Check watercourses directly in scaled geographic space (zero per-vertex allocations)
+    const lon = camLon + (sx - cx) / sLon;
+    const lat = camLat - (sy - cy) / s;
+    const pxLon = lon * COS_LAT;
+    const padDeg = 10 / s;
+
     const checkList = (list, threshPx) => {
+      const threshDeg = threshPx / s;
       let best = null;
-      let bestD2 = threshPx * threshPx;
-      for (const f of list) {
+      let bestD2 = threshDeg * threshDeg;
+      for (let fi = 0; fi < list.length; fi++) {
+        const f = list[fi];
         if (!matchesFilter(f)) continue;
-        const [bx0, by0, bx1, by1] = f._bbox;
-        if (lon < bx0 - padDeg || lon > bx1 + padDeg || lat < by0 - padDeg || lat > by1 + padDeg) continue;
-        for (const line of f.l) {
-          let prev = lonLatToScreen(line[0][0], line[0][1]);
+        const b = f._bbox;
+        if (lon < b[0] - padDeg || lon > b[2] + padDeg || lat < b[1] - padDeg || lat > b[3] + padDeg) continue;
+        const lines = f.l;
+        for (let li = 0; li < lines.length; li++) {
+          const line = lines[li];
+          let x1 = line[0][0] * COS_LAT;
+          let y1 = line[0][1];
           for (let i = 1; i < line.length; i++) {
-            const cur = lonLatToScreen(line[i][0], line[i][1]);
-            const d2 = pointToSegDist2(sx, sy, prev[0], prev[1], cur[0], cur[1]);
+            const x2 = line[i][0] * COS_LAT;
+            const y2 = line[i][1];
+            const d2 = pointToSegDist2(pxLon, lat, x1, y1, x2, y2);
             if (d2 < bestD2) {
               bestD2 = d2;
               best = f;
             }
-            prev = cur;
+            x1 = x2;
+            y1 = y2;
           }
         }
       }
@@ -1069,32 +1239,33 @@
     });
 
     window.addEventListener("mousemove", (e) => {
-      const rect = canvas.getBoundingClientRect();
-      const sx = e.clientX - rect.left;
-      const sy = e.clientY - rect.top;
-
-      // Update live coordinates
-      const [lon, lat] = screenToLonLat(sx, sy);
-      document.getElementById("coords-display").textContent =
-        `${Math.abs(lat).toFixed(2)}°S, ${Math.abs(lon).toFixed(2)}°W • SIRGAS 2000`;
+      const sx = e.clientX;
+      const sy = e.clientY;
 
       if (state.isDragging && state.dragStart) {
-        const dx = e.clientX - state.dragStart.x;
-        const dy = e.clientY - state.dragStart.y;
+        const dx = sx - state.dragStart.x;
+        const dy = sy - state.dragStart.y;
         if (Math.hypot(dx, dy) > 4) state.dragStart.moved = true;
         const s = state.baseScale * state.camera.zoom;
         state.camera.lon = state.dragStart.lon - dx / (COS_LAT * s);
         state.camera.lat = state.dragStart.lat + dy / s;
         tooltip.classList.add("hidden");
-        requestRender();
+        invalidateStatic();
         return;
       }
+
+      const now = performance.now();
+      if (now - state.lastHitTestTime < 35) return;
+      state.lastHitTestTime = now;
+
+      const [lon, lat] = screenToLonLat(sx, sy);
+      coordsEl.textContent = `${Math.abs(lat).toFixed(2)}°S, ${Math.abs(lon).toFixed(2)}°W • SIRGAS 2000`;
 
       if (e.target === canvas) {
         const hit = hitTest(sx, sy);
         const changed = (hit && hit.item) !== (state.hovered && state.hovered.item);
         state.hovered = hit;
-        showTooltip(hit, e.clientX, e.clientY);
+        showTooltip(hit, sx, sy);
         if (changed) requestRender();
       } else if (state.hovered) {
         state.hovered = null;
@@ -1126,7 +1297,7 @@
       state.camera.lon += lonBefore - lonAfter;
       state.camera.lat += latBefore - latAfter;
       updateScaleBar();
-      requestRender();
+      invalidateStatic();
     }, { passive: false });
 
     // Zoom buttons
@@ -1140,8 +1311,8 @@
 
     // Sidebar toggle
     document.getElementById("btn-toggle-sidebar").addEventListener("click", () => {
-      document.getElementById("sidebar").classList.toggle("collapsed");
-      requestRender();
+      state.sidebarCollapsed = document.getElementById("sidebar").classList.toggle("collapsed");
+      invalidateStatic();
     });
 
     // Legend toggle
@@ -1160,7 +1331,7 @@
       document.getElementById("icon-moon").classList.toggle("hidden", state.theme === "dark");
       document.getElementById("theme-label").textContent = state.theme === "dark" ? "Escuro" : "Claro";
       drawLocatorInset();
-      requestRender();
+      invalidateStatic();
     });
 
     // Music player
@@ -1192,7 +1363,7 @@
         document.getElementById("filter-bacia").value = "all";
         document.getElementById("btn-clear-bacia").classList.add("hidden");
         updateStats();
-        requestRender();
+        invalidateStatic();
       });
     });
 
@@ -1208,7 +1379,7 @@
         if (b) flyTo(b.center[0], b.center[1], 2.2);
       }
       updateStats();
-      requestRender();
+      invalidateStatic();
     };
     selBacia.addEventListener("change", (e) => selectBaciaByNo(e.target.value));
     btnClearBacia.addEventListener("click", () => selectBaciaByNo("all"));
@@ -1220,23 +1391,24 @@
         btn.classList.add("active");
         state.filters.regime = btn.dataset.regime;
         updateStats();
-        requestRender();
+        invalidateStatic();
       });
     });
 
     // Checkboxes
-    const bindChk = (id, key, onChange) => {
+    const bindChk = (id, key, onChange, isDynamicOnly) => {
       document.getElementById(id).addEventListener("change", (e) => {
         state.filters[key] = e.target.checked;
         if (onChange) onChange(e.target.checked);
         updateStats();
+        if (!isDynamicOnly) state.staticDirty = true;
         scheduleLoop();
       });
     };
     bindChk("chk-principais", "principais");
     bindChk("chk-afluentes", "afluentes");
     bindChk("chk-corregos", "corregos");
-    bindChk("chk-flow-particles", "flowParticles");
+    bindChk("chk-flow-particles", "flowParticles", null, true);
     bindChk("chk-flow-arrows", "flowArrows");
     bindChk("chk-river-labels", "riverLabels");
     bindChk("chk-cidades", "cidades");
@@ -1257,11 +1429,13 @@
       btnSat.classList.toggle("active", enabled);
       btnSat.setAttribute("aria-pressed", String(enabled));
       satOpWrap.classList.toggle("hidden", !enabled);
+      invalidateStatic();
     };
     chkSat.addEventListener("change", (e) => setSatellite(e.target.checked));
     btnSat.addEventListener("click", () => setSatellite(!state.filters.satelite));
     document.getElementById("satelite-opacity").addEventListener("input", (e) => {
       state.filters.sateliteOpacity = Number(e.target.value) / 100;
+      invalidateStatic();
     });
 
     document.getElementById("flow-speed").addEventListener("input", (e) => {
