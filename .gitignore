@@ -1,5 +1,7 @@
-# Raw GIS zip archives (345 MB total) — kept locally, excluded from git history
+# Raw GIS archives & GeoPackages — kept locally, excluded from git history
 *.zip
+*.gpkg
+raw_data/
 
 # Python & OS
 __pycache__/

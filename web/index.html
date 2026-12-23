@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mapa Hidrográfico Interativo — Mato Grosso do Sul</title>
+  <title>Mapa Hidrográfico Interativo — Brasil &amp; Estados</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -21,8 +21,42 @@
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h12M4 18h8"/></svg>
         </button>
         <div class="brand">
-          <h1>Hidrografia de Mato Grosso do Sul</h1>
-          <span class="subtitle">Rios, Afluentes, Córregos, Direção de Fluxo &amp; Centros Urbanos • SIRGAS 2000</span>
+          <div class="brand-row">
+            <h1 id="app-title">Hidrografia de Mato Grosso do Sul</h1>
+            <select id="scope-select" class="scope-select" title="Trocar território (Brasil ou Estado)" aria-label="Selecionar território">
+              <option value="MS" selected>MS — Mato Grosso do Sul</option>
+              <option value="BR">BR — Brasil (Visão Nacional)</option>
+              <optgroup label="Estados (UFs)">
+                <option value="AC">AC — Acre</option>
+                <option value="AL">AL — Alagoas</option>
+                <option value="AP">AP — Amapá</option>
+                <option value="AM">AM — Amazonas</option>
+                <option value="BA">BA — Bahia</option>
+                <option value="CE">CE — Ceará</option>
+                <option value="DF">DF — Distrito Federal</option>
+                <option value="ES">ES — Espírito Santo</option>
+                <option value="GO">GO — Goiás</option>
+                <option value="MA">MA — Maranhão</option>
+                <option value="MT">MT — Mato Grosso</option>
+                <option value="MG">MG — Minas Gerais</option>
+                <option value="PA">PA — Pará</option>
+                <option value="PB">PB — Paraíba</option>
+                <option value="PR">PR — Paraná</option>
+                <option value="PE">PE — Pernambuco</option>
+                <option value="PI">PI — Piauí</option>
+                <option value="RJ">RJ — Rio de Janeiro</option>
+                <option value="RN">RN — Rio Grande do Norte</option>
+                <option value="RS">RS — Rio Grande do Sul</option>
+                <option value="RO">RO — Rondônia</option>
+                <option value="RR">RR — Roraima</option>
+                <option value="SC">SC — Santa Catarina</option>
+                <option value="SP">SP — São Paulo</option>
+                <option value="SE">SE — Sergipe</option>
+                <option value="TO">TO — Tocantins</option>
+              </optgroup>
+            </select>
+          </div>
+          <span class="subtitle" id="app-subtitle">Rios, Afluentes, Córregos, Direção de Fluxo &amp; Centros Urbanos • SIRGAS 2000</span>
         </div>
       </div>
 
@@ -87,16 +121,19 @@
             <button data-regiao="Paraguai" class="seg-paraguai">Paraguai</button>
             <button data-regiao="Paraná" class="seg-parana">Paraná</button>
           </div>
+          <select id="filter-regiao-select" class="select-input hidden" aria-label="Filtrar por região hidrográfica">
+            <option value="all">Todas as Regiões Hidrográficas</option>
+          </select>
         </section>
 
         <!-- Sub-bacia (UPG 1-15) -->
         <section class="panel-section">
           <div class="section-header-row">
-            <h2 class="section-title">Sub-bacias (UPGs)</h2>
+            <h2 class="section-title" id="lbl-bacias-section">Sub-bacias (UPGs)</h2>
             <button id="btn-clear-bacia" class="link-btn hidden">Limpar</button>
           </div>
           <select id="filter-bacia" class="select-input" aria-label="Filtrar por sub-bacia">
-            <option value="all">Todas as 15 sub-bacias de MS</option>
+            <option value="all">Todas as sub-bacias</option>
           </select>
         </section>
 
@@ -165,14 +202,14 @@
           <label class="toggle-row">
             <input type="checkbox" id="chk-cidades" checked />
             <span class="swatch swatch-city"></span>
-            <span class="toggle-text">Centros Urbanos (77 cidades)</span>
+            <span class="toggle-text" id="lbl-cidades">Centros Urbanos</span>
           </label>
-          <label class="toggle-row">
+          <label class="toggle-row" id="row-pantanal">
             <input type="checkbox" id="chk-pantanal" checked />
             <span class="swatch swatch-pantanal"></span>
-            <span class="toggle-text">Pantanal / Áreas Alagadas</span>
+            <span class="toggle-text" id="lbl-pantanal">Pantanal / Áreas Alagadas</span>
           </label>
-          <label class="toggle-row">
+          <label class="toggle-row" id="row-massas">
             <input type="checkbox" id="chk-massas" checked />
             <span class="swatch swatch-massa"></span>
             <span class="toggle-text">Massas d'Água &amp; Reservatórios</span>
@@ -180,9 +217,9 @@
           <label class="toggle-row">
             <input type="checkbox" id="chk-bacias-borders" checked />
             <span class="swatch swatch-bacia"></span>
-            <span class="toggle-text">Divisas das 15 Sub-bacias</span>
+            <span class="toggle-text" id="lbl-bacias-borders">Divisas das Sub-bacias</span>
           </label>
-          <label class="toggle-row">
+          <label class="toggle-row" id="row-hidrogeo">
             <input type="checkbox" id="chk-hidrogeo" />
             <span class="swatch swatch-hidrogeo"></span>
             <span class="toggle-text">Aquíferos (Hidrogeologia CPRM)</span>
@@ -191,7 +228,7 @@
 
         <div class="sidebar-footer">
           <button id="btn-reset-filters" class="btn-secondary full-width">Restaurar filtros e enquadramento</button>
-          <p class="credits">
+          <p class="credits" id="credits-text">
             Fontes oficiais: <strong>SGB/CPRM (2024)</strong> Mapa Hidrogeológico de MS (1:1.000.000), <strong>IMASUL/SEMAC</strong> Base Hidrográfica SIRGAS 2000 &amp; <strong>Esri World Imagery</strong> (Satélite).
           </p>
         </div>
@@ -230,7 +267,7 @@
         <svg id="legend-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
       </button>
       <div id="legend-body" class="legend-body">
-        <div class="legend-group">
+        <div class="legend-group" id="legend-regioes">
           <div class="legend-group-title">Regiões Hidrográficas</div>
           <div class="legend-item">
             <span class="leg-line leg-paraguai-main"></span>
@@ -291,10 +328,10 @@
           <div class="legend-item"><span class="leg-box" style="background:rgba(148,163,184,0.38)"></span><span>Embasamento Fraturado</span></div>
         </div>
 
-        <!-- South America / MS Locator Mini-Map -->
+        <!-- South America / Territory Locator Mini-Map -->
         <div class="locator-wrap">
-          <canvas id="locator-canvas" width="160" height="110" aria-label="Localização de MS na América do Sul"></canvas>
-          <div class="locator-caption">Divisor: Paraguai (1) • Paraná (2)</div>
+          <canvas id="locator-canvas" width="160" height="110" aria-label="Localização na América do Sul"></canvas>
+          <div class="locator-caption" id="locator-caption">Divisor: Paraguai (1) • Paraná (2)</div>
         </div>
       </div>
     </aside>
@@ -315,8 +352,12 @@
     <!-- Loading Overlay -->
     <div id="loading-overlay" class="loading-overlay">
       <div class="loader-card glass">
-        <div class="spinner"></div>
-        <p id="loading-text">Carregando base hidrográfica oficial de Mato Grosso do Sul...</p>
+        <div class="spinner" id="loading-spinner"></div>
+        <p id="loading-text">Carregando base hidrográfica oficial...</p>
+        <div id="loading-actions" class="loading-actions hidden">
+          <button id="btn-fallback-ms" class="btn-secondary">Voltar para MS</button>
+          <button id="btn-fallback-br" class="btn-primary">Abrir Brasil (BR)</button>
+        </div>
       </div>
     </div>
   </div>

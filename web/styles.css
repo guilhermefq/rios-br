@@ -111,11 +111,57 @@ html, body, #app {
   gap: 10px;
 }
 
+.brand-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .brand h1 {
   font-size: 1rem;
   font-weight: 700;
   letter-spacing: -0.015em;
   line-height: 1.2;
+}
+
+.scope-select {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-glass);
+  border-radius: 999px;
+  color: var(--text-primary);
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 3px 10px;
+  outline: none;
+  cursor: pointer;
+  transition: border-color var(--transition), background var(--transition);
+  max-width: 210px;
+}
+
+.scope-select:hover,
+.scope-select:focus {
+  border-color: var(--accent-parana);
+  background: var(--bg-hover);
+}
+
+.scope-select option,
+.scope-select optgroup {
+  background: #0f172a;
+  color: #f8fafc;
+}
+
+[data-theme="light"] .scope-select option,
+[data-theme="light"] .scope-select optgroup {
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.loading-actions {
+  margin-top: 12px;
+  display: flex;
+  gap: 8px;
+  justify-content: center;
 }
 
 .brand .subtitle {

@@ -7,9 +7,80 @@
 (() => {
   "use strict";
 
-  // Geographic bounds of Mato Grosso do Sul (SIRGAS 2000 lon/lat)
-  const MS_BOUNDS = { minLon: -58.25, maxLon: -50.85, minLat: -24.15, maxLat: -17.1 };
-  const COS_LAT = Math.cos((-20.6 * Math.PI) / 180);
+  // Default geographic bounds (Mato Grosso do Sul); updated dynamically per territory
+  const DEFAULT_MS_BOUNDS = { minLon: -58.25, maxLon: -50.85, minLat: -24.15, maxLat: -17.1 };
+
+  const UF_NAMES = {
+    BR: "Brasil",
+    AC: "Acre", AL: "Alagoas", AP: "Amapá", AM: "Amazonas", BA: "Bahia",
+    CE: "Ceará", DF: "Distrito Federal", ES: "Espírito Santo", GO: "Goiás",
+    MA: "Maranhão", MT: "Mato Grosso", MS: "Mato Grosso do Sul", MG: "Minas Gerais",
+    PA: "Pará", PB: "Paraíba", PR: "Paraná", PE: "Pernambuco", PI: "Piauí",
+    RJ: "Rio de Janeiro", RN: "Rio Grande do Norte", RS: "Rio Grande do Sul",
+    RO: "Rondônia", RR: "Roraima", SC: "Santa Catarina", SP: "São Paulo",
+    SE: "Sergipe", TO: "Tocantins",
+  };
+
+  // Distinct, high-contrast color accents for all 12 Brazilian Hydrographic Regions
+  const REGION_COLOR_HEX = {
+    "paraguai": { dark: "#f43f8e", light: "#c81e6b", particleDark: "#ffe4f1", labelDark: "#fda4cf", labelLight: "#9d174d" },
+    "paraná": { dark: "#38bdf8", light: "#1d4ed8", particleDark: "#e0f7ff", labelDark: "#93dcff", labelLight: "#1e40af" },
+    "amazônica": { dark: "#34d399", light: "#047857", particleDark: "#d1fae5", labelDark: "#6ee7b7", labelLight: "#065f46" },
+    "tocantins-araguaia": { dark: "#fbbf24", light: "#b45309", particleDark: "#fef3c7", labelDark: "#fde68a", labelLight: "#92400e" },
+    "são francisco": { dark: "#fb923c", light: "#c2410c", particleDark: "#ffedd5", labelDark: "#fdba74", labelLight: "#9a3412" },
+    "uruguai": { dark: "#a78bfa", light: "#6d28d9", particleDark: "#ede9fe", labelDark: "#c4b5fd", labelLight: "#5b21b6" },
+    "parnaíba": { dark: "#f472b6", light: "#be185d", particleDark: "#fce7f3", labelDark: "#f9a8d4", labelLight: "#9d174d" },
+    "atlântico nordeste ocidental": { dark: "#2dd4bf", light: "#0f766e", particleDark: "#ccfbf1", labelDark: "#5eead4", labelLight: "#115e59" },
+    "atlântico nordeste oriental": { dark: "#facc15", light: "#a16207", particleDark: "#fef9c3", labelDark: "#fde047", labelLight: "#854d0e" },
+    "atlântico leste": { dark: "#f87171", light: "#b91c1c", particleDark: "#fee2e2", labelDark: "#fca5a5", labelLight: "#991b1b" },
+    "atlântico sudeste": { dark: "#60a5fa", light: "#2563eb", particleDark: "#dbeafe", labelDark: "#93c5fd", labelLight: "#1e40af" },
+    "atlântico sul": { dark: "#c084fc", light: "#7e22ce", particleDark: "#f3e8ff", labelDark: "#d8b4fe", labelLight: "#6b21a8" },
+  };
+
+  function hexToRgba(hex, alpha) {
+    const h = hex.replace("#", "");
+    const r = parseInt(h.slice(0, 2), 16);
+    const g = parseInt(h.slice(2, 4), 16);
+    const b = parseInt(h.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
+  function getRegionStyle(regName, theme) {
+    const T = THEMES[theme];
+    const key = (regName || "").toLowerCase().trim();
+    if (key === "paraguai") {
+      return {
+        main: T.paraguaiMain, afl: T.paraguaiAfl, cor: T.paraguaiCor,
+        glow: T.paraguaiGlow, particle: T.paraguaiParticle,
+        fill: T.baciaParaguaiFill, label: T.riverLabelParaguai,
+      };
+    }
+    if (key === "paraná" || key === "parana") {
+      return {
+        main: T.paranaMain, afl: T.paranaAfl, cor: T.paranaCor,
+        glow: T.paranaGlow, particle: T.paranaParticle,
+        fill: T.baciaParanaFill, label: T.riverLabelParana,
+      };
+    }
+    const entry = REGION_COLOR_HEX[key];
+    if (entry) {
+      const base = theme === "dark" ? entry.dark : entry.light;
+      return {
+        main: base,
+        afl: hexToRgba(base, theme === "dark" ? 0.8 : 0.72),
+        cor: hexToRgba(base, theme === "dark" ? 0.42 : 0.36),
+        glow: hexToRgba(base, theme === "dark" ? 0.42 : 0.22),
+        particle: theme === "dark" ? entry.particleDark : "#ffffff",
+        fill: hexToRgba(base, theme === "dark" ? 0.065 : 0.045),
+        label: theme === "dark" ? entry.labelDark : entry.labelLight,
+      };
+    }
+    return {
+      main: T.paranaMain, afl: T.paranaAfl, cor: T.paranaCor,
+      glow: T.paranaGlow, particle: T.paranaParticle,
+      fill: T.baciaParanaFill, label: T.riverLabelParana,
+    };
+  }
 
   const THEMES = {
     dark: {
@@ -90,9 +161,16 @@
 
   // Application state
   const state = {
+    scope: "MS",
+    scopeName: "Mato Grosso do Sul",
+    bounds: { ...DEFAULT_MS_BOUNDS },
+    cosLat: Math.cos((-20.6 * Math.PI) / 180),
+    homeCenter: { lon: -54.55, lat: -20.6 },
+    availableRegioes: ["Paraguai", "Paraná"],
     theme: "dark",
     data: {
       boundary: null,
+      estados: [],
       bacias: [],
       cidades: [],
       pantanal: null,
@@ -210,9 +288,9 @@
   }
 
   function drawSatelliteLayer(targetCtx, vMinLon, vMaxLon, vMinLat, vMaxLat) {
-    const pxPerDegLon = state.baseScale * state.camera.zoom * COS_LAT;
+    const pxPerDegLon = state.baseScale * state.camera.zoom * state.cosLat;
     const rawZ = Math.log2((pxPerDegLon * 360) / 256);
-    const z = Math.max(5, Math.min(13, Math.round(rawZ)));
+    const z = Math.max(4, Math.min(13, Math.round(rawZ)));
     const maxIdx = Math.pow(2, z) - 1;
 
     const xMin = Math.max(0, Math.floor(lonToTileX(vMinLon, z)));
@@ -252,15 +330,15 @@
   }
 
   // -------------------------------------------------------------------------
-  // Projection helpers (Equirectangular scaled by cos(20.6°S))
+  // Projection helpers (Equirectangular scaled by cos(midLat))
   // -------------------------------------------------------------------------
   function computeBaseScale() {
     const padX = window.innerWidth > 900 ? 360 : 40;
     const padY = 120;
     const availW = Math.max(240, state.width - padX);
     const availH = Math.max(240, state.height - padY);
-    const spanLon = (MS_BOUNDS.maxLon - MS_BOUNDS.minLon) * COS_LAT;
-    const spanLat = MS_BOUNDS.maxLat - MS_BOUNDS.minLat;
+    const spanLon = Math.max(0.2, (state.bounds.maxLon - state.bounds.minLon) * state.cosLat);
+    const spanLat = Math.max(0.2, state.bounds.maxLat - state.bounds.minLat);
     state.baseScale = Math.min(availW / spanLon, availH / spanLat) * 0.94;
   }
 
@@ -268,21 +346,21 @@
     const s = state.baseScale * state.camera.zoom;
     const cx = state.width * 0.5 + (state.width > 900 && !state.sidebarCollapsed ? 45 : 0);
     const cy = state.height * 0.52;
-    return { s, sLon: s * COS_LAT, cx, cy, camLon: state.camera.lon, camLat: state.camera.lat };
+    return { s, sLon: s * state.cosLat, cx, cy, camLon: state.camera.lon, camLat: state.camera.lat };
   }
 
   function lonLatToScreen(lon, lat) {
     const s = state.baseScale * state.camera.zoom;
     const cx = state.width * 0.5 + (state.width > 900 && !state.sidebarCollapsed ? 45 : 0);
     const cy = state.height * 0.52;
-    return [cx + (lon - state.camera.lon) * COS_LAT * s, cy - (lat - state.camera.lat) * s];
+    return [cx + (lon - state.camera.lon) * state.cosLat * s, cy - (lat - state.camera.lat) * s];
   }
 
   function screenToLonLat(x, y) {
     const s = state.baseScale * state.camera.zoom;
     const cx = state.width * 0.5 + (state.width > 900 && !state.sidebarCollapsed ? 45 : 0);
     const cy = state.height * 0.52;
-    return [state.camera.lon + (x - cx) / (COS_LAT * s), state.camera.lat - (y - cy) / s];
+    return [state.camera.lon + (x - cx) / (state.cosLat * s), state.camera.lat - (y - cy) / s];
   }
 
   function flyTo(lon, lat, zoom) {
@@ -294,7 +372,7 @@
   }
 
   function resetView() {
-    flyTo(-54.55, -20.6, 1.0);
+    flyTo(state.homeCenter.lon, state.homeCenter.lat, 1.0);
   }
 
   function resize() {
@@ -337,7 +415,7 @@
           if (y < minY) minY = y;
           if (y > maxY) maxY = y;
           if (i > 0) {
-            const dx = (x - line[i - 1][0]) * COS_LAT;
+            const dx = (x - line[i - 1][0]) * state.cosLat;
             const dy = y - line[i - 1][1];
             total += Math.hypot(dx, dy);
             cum.push(total);
@@ -448,7 +526,7 @@
     const t = segLen > 1e-9 ? (dist - cum[lo]) / segLen : 0;
     const x = line[lo][0] + (line[hi][0] - line[lo][0]) * t;
     const y = line[lo][1] + (line[hi][1] - line[lo][1]) * t;
-    const dx = (line[hi][0] - line[lo][0]) * COS_LAT;
+    const dx = (line[hi][0] - line[lo][0]) * state.cosLat;
     const dy = -(line[hi][1] - line[lo][1]);
     return [x, y, Math.atan2(dy, dx)];
   }
@@ -488,27 +566,37 @@
       sctx.fillRect(0, 0, state.width, state.height);
     }
 
-    // Subtle lat/lon graticule
+    // Subtle lat/lon graticule adapted to active territory
+    const spanDeg = Math.max(state.bounds.maxLon - state.bounds.minLon, state.bounds.maxLat - state.bounds.minLat);
+    const gridStep = spanDeg > 18 ? 5 : 2;
+    const gMinLon = Math.floor((state.bounds.minLon - 2) / gridStep) * gridStep;
+    const gMaxLon = Math.ceil((state.bounds.maxLon + 2) / gridStep) * gridStep;
+    const gMinLat = Math.floor((state.bounds.minLat - 2) / gridStep) * gridStep;
+    const gMaxLat = Math.ceil((state.bounds.maxLat + 2) / gridStep) * gridStep;
     sctx.strokeStyle = state.filters.satelite ? "rgba(255, 255, 255, 0.12)" : T.grid;
     sctx.lineWidth = 1;
     sctx.beginPath();
-    for (let lon = -60; lon <= -48; lon += 2) {
+    for (let lon = gMinLon; lon <= gMaxLon; lon += gridStep) {
       const x = cx + (lon - camLon) * sLon;
-      sctx.moveTo(x, cy - (-15 - camLat) * s);
-      sctx.lineTo(x, cy - (-26 - camLat) * s);
+      sctx.moveTo(x, cy - (gMaxLat - camLat) * s);
+      sctx.lineTo(x, cy - (gMinLat - camLat) * s);
     }
-    for (let lat = -25; lat <= -16; lat += 2) {
+    for (let lat = gMinLat; lat <= gMaxLat; lat += gridStep) {
       const y = cy - (lat - camLat) * s;
-      sctx.moveTo(cx + (-60 - camLon) * sLon, y);
-      sctx.lineTo(cx + (-48 - camLon) * sLon, y);
+      sctx.moveTo(cx + (gMinLon - camLon) * sLon, y);
+      sctx.lineTo(cx + (gMaxLon - camLon) * sLon, y);
     }
     sctx.stroke();
 
-    // 1. MS State Silhouette
-    if (state.data.boundary) {
-      const msFill = state.filters.satelite ? null : T.msFill;
-      const msBorder = state.filters.satelite ? "rgba(255, 255, 255, 0.82)" : T.msBorder;
-      drawRings(sctx, state.data.boundary.rings, proj, msFill, msBorder, state.filters.satelite ? 2.2 : 1.8);
+    // 1. State Silhouette OR All 27 Brazilian States (in BR mode)
+    const terrFill = state.filters.satelite ? null : T.msFill;
+    const terrBorder = state.filters.satelite ? "rgba(255, 255, 255, 0.82)" : T.msBorder;
+    if (state.data.estados && state.data.estados.length) {
+      for (const est of state.data.estados) {
+        drawRings(sctx, est.rings, proj, terrFill, terrBorder, state.filters.satelite ? 1.5 : 1.1);
+      }
+    } else if (state.data.boundary) {
+      drawRings(sctx, state.data.boundary.rings, proj, terrFill, terrBorder, state.filters.satelite ? 2.2 : 1.8);
     }
 
     // 2. Hydrogeology / Aquifers
@@ -519,18 +607,15 @@
       }
     }
 
-    // 3. 15 Sub-basins
+    // 3. Sub-basins / Hydrographic Regions
     for (const b of state.data.bacias) {
       const isRegMatch = state.filters.regiao === "all" || b.regiao === state.filters.regiao;
       const isBaciaMatch = state.filters.baciaNo === "all" || String(b.no) === String(state.filters.baciaNo);
       const active = isRegMatch && isBaciaMatch;
-      const fill = active
-        ? (b.regiao === "Paraguai" ? T.baciaParaguaiFill : T.baciaParanaFill)
-        : null;
+      const rStyle = getRegionStyle(b.regiao, state.theme);
+      const fill = active ? rStyle.fill : null;
       const stroke = state.filters.baciasBorders
-        ? (active && state.filters.baciaNo !== "all"
-            ? (b.regiao === "Paraguai" ? T.paraguaiMain : T.paranaMain)
-            : T.baciaBorder)
+        ? (active && state.filters.baciaNo !== "all" ? rStyle.main : T.baciaBorder)
         : null;
       const lw = active && state.filters.baciaNo !== "all" ? 2.2 : 1;
       drawRings(sctx, b.rings, proj, fill, stroke, lw, active && state.filters.baciaNo !== "all" ? null : [4, 4]);
@@ -561,84 +646,84 @@
       return vis;
     };
 
-    const drawBatchedMinor = (list, paraguaiCol, paranaCol, lw, minStepPx) => {
+    const drawBatchedMinor = (list, styleKey, lw, minStepPx) => {
       const vis = collectVisible(list);
       if (!vis.length) return vis;
-      const buckets = { pP: [], pI: [], rP: [], rI: [] };
+      const buckets = new Map();
       for (let i = 0; i < vis.length; i++) {
         const f = vis[i];
-        const key = (f.rg === "Paraguai" ? "p" : "r") + (f.r === "I" ? "I" : "P");
-        buckets[key].push(f);
+        const rg = f.rg || "Paraná";
+        const isInterm = f.r === "I";
+        const key = `${rg}|${isInterm ? "I" : "P"}`;
+        if (!buckets.has(key)) buckets.set(key, { rg, isInterm, arr: [] });
+        buckets.get(key).arr.push(f);
       }
       sctx.lineWidth = lw;
       sctx.lineCap = "round";
       sctx.lineJoin = "round";
-      const specs = [
-        [buckets.pP, paraguaiCol, null],
-        [buckets.pI, paraguaiCol, [4, 3]],
-        [buckets.rP, paranaCol, null],
-        [buckets.rI, paranaCol, [4, 3]],
-      ];
-      for (const [arr, col, dash] of specs) {
-        if (!arr.length) continue;
+      for (const { rg, isInterm, arr } of buckets.values()) {
+        const rStyle = getRegionStyle(rg, state.theme);
         traceLinesBatched(sctx, arr, proj, minStepPx);
-        sctx.strokeStyle = col;
-        if (dash) sctx.setLineDash(dash);
+        sctx.strokeStyle = rStyle[styleKey];
+        if (isInterm) sctx.setLineDash([4, 3]);
         sctx.stroke();
-        if (dash) sctx.setLineDash([]);
+        if (isInterm) sctx.setLineDash([]);
       }
       return vis;
     };
 
     const visCorregos = state.filters.corregos
-      ? drawBatchedMinor(state.data.corregos, T.paraguaiCor, T.paranaCor, 0.8 * Math.min(1.4, 0.75 + zoom * 0.12), zoom < 2 ? 2.5 : 1.2)
+      ? drawBatchedMinor(state.data.corregos, "cor", 0.8 * Math.min(1.4, 0.75 + zoom * 0.12), zoom < 2 ? 2.5 : 1.2)
       : [];
     const visAfluentes = state.filters.afluentes
-      ? drawBatchedMinor(state.data.afluentes, T.paraguaiAfl, T.paranaAfl, 1.25 * Math.min(1.5, 0.8 + zoom * 0.14), zoom < 2 ? 2.0 : 1.0)
+      ? drawBatchedMinor(state.data.afluentes, "afl", 1.25 * Math.min(1.5, 0.8 + zoom * 0.14), zoom < 2 ? 2.0 : 1.0)
       : [];
 
     const visPrincipais = state.filters.principais ? collectVisible(state.data.principais) : [];
     if (visPrincipais.length) {
-      const pNormal = [], pHuge = [], rNormal = [], rHuge = [];
+      const groups = new Map();
       for (const f of visPrincipais) {
-        const huge = f.n === "Rio Paraná" || f.n === "Rio Paraguai";
-        if (f.rg === "Paraguai") (huge ? pHuge : pNormal).push(f);
-        else (huge ? rHuge : rNormal).push(f);
+        const rg = f.rg || "Paraná";
+        const huge = f.km >= 600 || f.n === "Rio Paraná" || f.n === "Rio Paraguai" || f.n === "Rio Amazonas" || f.n === "Rio São Francisco";
+        const key = `${rg}|${huge ? "H" : "N"}`;
+        if (!groups.has(key)) groups.set(key, { rg, huge, arr: [] });
+        groups.get(key).arr.push(f);
       }
       const zoomMul = Math.min(1.6, 0.85 + zoom * 0.16);
-      const drawMainGroup = (arr, coreCol, glowCol, baseLw) => {
-        if (!arr.length) return;
-        const lw = baseLw * zoomMul;
+      sctx.lineCap = "round";
+      sctx.lineJoin = "round";
+      for (const { rg, huge, arr } of groups.values()) {
+        const rStyle = getRegionStyle(rg, state.theme);
+        const lw = (huge ? 3.4 : 2.3) * zoomMul;
         traceLinesBatched(sctx, arr, proj, 1.0);
-        sctx.lineCap = "round";
-        sctx.lineJoin = "round";
-        // Glow pass
-        sctx.strokeStyle = glowCol;
+        sctx.strokeStyle = rStyle.glow;
         sctx.lineWidth = lw + 4.5;
         sctx.stroke();
-        // Core pass (reuses same path!)
-        sctx.strokeStyle = coreCol;
+        sctx.strokeStyle = rStyle.main;
         sctx.lineWidth = lw;
         sctx.stroke();
-      };
-      drawMainGroup(pNormal, T.paraguaiMain, T.paraguaiGlow, 2.3);
-      drawMainGroup(rNormal, T.paranaMain, T.paranaGlow, 2.3);
-      drawMainGroup(pHuge, T.paraguaiMain, T.paraguaiGlow, 3.4);
-      drawMainGroup(rHuge, T.paranaMain, T.paranaGlow, 3.4);
+      }
     }
 
-    // Batched Directional Flow Arrows (chevrons) — 2 strokes total!
+    // Batched Directional Flow Arrows (chevrons)
     if (state.filters.flowArrows) {
       const drawArrowsFor = (visList, tierKind) => {
         if (!visList.length) return;
-        const arrowSpacingDeg = (tierKind === "principal" ? 0.55 : 0.35) / Math.max(1, zoom * 0.75);
+        const baseSpacing = state.scope === "BR" ? 1.8 : (tierKind === "principal" ? 0.55 : 0.35);
+        const arrowSpacingDeg = baseSpacing / Math.max(1, zoom * 0.75);
         const size = tierKind === "principal" ? 5.2 : 3.8;
-        for (const reg of ["Paraguai", "Paraná"]) {
+        const byReg = new Map();
+        for (let fi = 0; fi < visList.length; fi++) {
+          const f = visList[fi];
+          const rg = f.rg || "Paraná";
+          if (!byReg.has(rg)) byReg.set(rg, []);
+          byReg.get(rg).push(f);
+        }
+        for (const [reg, list] of byReg.entries()) {
           sctx.beginPath();
           let any = false;
-          for (let fi = 0; fi < visList.length; fi++) {
-            const f = visList[fi];
-            if (f.rg !== reg) continue;
+          for (let fi = 0; fi < list.length; fi++) {
+            const f = list[fi];
             for (let li = 0; li < f.l.length; li++) {
               const line = f.l[li];
               const { cum, total } = f._meta[li];
@@ -656,7 +741,7 @@
             }
           }
           if (any) {
-            sctx.strokeStyle = reg === "Paraguai" ? T.paraguaiParticle : T.paranaParticle;
+            sctx.strokeStyle = getRegionStyle(reg, state.theme).particle;
             sctx.lineWidth = Math.max(1.3, size * 0.28);
             sctx.lineCap = "round";
             sctx.lineJoin = "round";
@@ -669,8 +754,21 @@
       if (zoom >= 4.5) drawArrowsFor(visCorregos, "corrego");
     }
 
-    // 7. Sub-basin labels
-    if (state.filters.baciasBorders && zoom < 3.2) {
+    // 7. Sub-basin labels & State codes (in BR mode)
+    if (state.data.estados && state.data.estados.length) {
+      sctx.font = `700 ${Math.round(9 + zoom * 1.1)}px Inter, sans-serif`;
+      sctx.textAlign = "center";
+      sctx.textBaseline = "middle";
+      sctx.fillStyle = T.baciaLabel;
+      for (const est of state.data.estados) {
+        if (!est.bounds) continue;
+        const mlon = (est.bounds.minLon + est.bounds.maxLon) * 0.5;
+        const mlat = (est.bounds.minLat + est.bounds.maxLat) * 0.5;
+        const sx = cx + (mlon - camLon) * sLon;
+        const sy = cy - (mlat - camLat) * s;
+        sctx.fillText(est.sigla, sx, sy);
+      }
+    } else if (state.filters.baciasBorders && zoom < 3.2) {
       sctx.font = `600 ${Math.round(10 + zoom * 1.2)}px Inter, sans-serif`;
       sctx.textAlign = "center";
       sctx.textBaseline = "middle";
@@ -710,13 +808,13 @@
 
       for (const f of visPrincipais) {
         if (f.km < 85 && zoom < 1.8) continue;
-        const col = f.rg === "Paraguai" ? T.riverLabelParaguai : T.riverLabelParana;
+        const col = getRegionStyle(f.rg, state.theme).label;
         tryLabel(f.n, f._labelPt[0], f._labelPt[1], col, "italic 600 11px Inter, sans-serif");
       }
       if (zoom >= 2.6) {
         for (const f of visAfluentes) {
           if (f.km < 30) continue;
-          const col = f.rg === "Paraguai" ? T.riverLabelParaguai : T.riverLabelParana;
+          const col = getRegionStyle(f.rg, state.theme).label;
           tryLabel(f.n, f._labelPt[0], f._labelPt[1], col, "italic 500 10px Inter, sans-serif");
         }
       }
@@ -875,20 +973,27 @@
       drawHighlightItem(state.hovered);
     }
 
-    // Batched animated flow particles (2 fill() calls total!)
+    // Batched animated flow particles grouped by region
     if (hasParticles) {
       const drawParticlesBatch = (visList, tierKind) => {
         if (!visList || !visList.length) return;
-        const spacingDeg = (tierKind === "principal" ? 0.42 : 0.32) / Math.max(1, zoom * 0.7);
-        const offset = (state.flowPhase * 0.38) % spacingDeg;
+        const baseSp = state.scope === "BR" ? 1.4 : (tierKind === "principal" ? 0.42 : 0.32);
+        const spacingDeg = baseSp / Math.max(1, zoom * 0.7);
+        const offset = (state.flowPhase * (state.scope === "BR" ? 1.1 : 0.38)) % spacingDeg;
         const rad = tierKind === "principal" ? 2.1 : 1.4;
         const diam = rad * 2;
-        for (const reg of ["Paraguai", "Paraná"]) {
-          ctx.fillStyle = reg === "Paraguai" ? T.paraguaiParticle : T.paranaParticle;
+        const byReg = new Map();
+        for (let fi = 0; fi < visList.length; fi++) {
+          const f = visList[fi];
+          const rg = f.rg || "Paraná";
+          if (!byReg.has(rg)) byReg.set(rg, []);
+          byReg.get(rg).push(f);
+        }
+        for (const [reg, list] of byReg.entries()) {
+          ctx.fillStyle = getRegionStyle(reg, state.theme).particle;
           ctx.beginPath();
-          for (let fi = 0; fi < visList.length; fi++) {
-            const f = visList[fi];
-            if (f.rg !== reg) continue;
+          for (let fi = 0; fi < list.length; fi++) {
+            const f = list[fi];
             for (let li = 0; li < f.l.length; li++) {
               const line = f.l[li];
               const { cum, total } = f._meta[li];
@@ -1009,19 +1114,27 @@
     drawLine(paraguaiRiver, T.paraguaiMain);
     drawLine(paranaRiver, T.paranaMain);
 
-    // Highlight MS
-    const [mx, my] = proj(-54.5, -20.5);
-    locatorCtx.beginPath();
-    locatorCtx.arc(mx, my, 5.5, 0, Math.PI * 2);
-    locatorCtx.fillStyle = T.highlight;
-    locatorCtx.fill();
-    locatorCtx.strokeStyle = T.bg;
-    locatorCtx.lineWidth = 1.2;
-    locatorCtx.stroke();
+    // Highlight active territory (state marker or whole Brazil)
+    if (state.scope === "BR") {
+      drawPoly(br, hexToRgba(T.highlight, 0.42));
+      locatorCtx.font = "700 9px Inter, sans-serif";
+      locatorCtx.fillStyle = T.labelText;
+      const [bx, by] = proj(-52, -13);
+      locatorCtx.fillText("BRASIL", bx - 14, by + 3);
+    } else {
+      const [mx, my] = proj(state.homeCenter.lon, state.homeCenter.lat);
+      locatorCtx.beginPath();
+      locatorCtx.arc(mx, my, 5.5, 0, Math.PI * 2);
+      locatorCtx.fillStyle = T.highlight;
+      locatorCtx.fill();
+      locatorCtx.strokeStyle = T.bg;
+      locatorCtx.lineWidth = 1.2;
+      locatorCtx.stroke();
 
-    locatorCtx.font = "700 9px Inter, sans-serif";
-    locatorCtx.fillStyle = T.labelText;
-    locatorCtx.fillText("MS", mx + 8, my + 3);
+      locatorCtx.font = "700 9px Inter, sans-serif";
+      locatorCtx.fillStyle = T.labelText;
+      locatorCtx.fillText(state.scope, mx + 8, my + 3);
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1064,7 +1177,7 @@
     // 2. Check watercourses directly in scaled geographic space (zero per-vertex allocations)
     const lon = camLon + (sx - cx) / sLon;
     const lat = camLat - (sy - cy) / s;
-    const pxLon = lon * COS_LAT;
+    const pxLon = lon * state.cosLat;
     const padDeg = 10 / s;
 
     const checkList = (list, threshPx) => {
@@ -1079,10 +1192,10 @@
         const lines = f.l;
         for (let li = 0; li < lines.length; li++) {
           const line = lines[li];
-          let x1 = line[0][0] * COS_LAT;
+          let x1 = line[0][0] * state.cosLat;
           let y1 = line[0][1];
           for (let i = 1; i < line.length; i++) {
-            const x2 = line[i][0] * COS_LAT;
+            const x2 = line[i][0] * state.cosLat;
             const y2 = line[i][1];
             const d2 = pointToSegDist2(pxLon, lat, x1, y1, x2, y2);
             if (d2 < bestD2) {
@@ -1205,7 +1318,7 @@
       const [x0, y0, x1, y1] = state.selected.item._bbox;
       const cx = (x0 + x1) * 0.5;
       const cy = (y0 + y1) * 0.5;
-      const span = Math.max((x1 - x0) * COS_LAT, y1 - y0, 0.35);
+      const span = Math.max((x1 - x0) * state.cosLat, y1 - y0, 0.35);
       const targetZoom = Math.min(8, Math.max(1.6, 4.5 / span));
       flyTo(cx, cy, targetZoom);
     }
@@ -1213,10 +1326,10 @@
 
   function updateScaleBar() {
     const pxPerKm = (state.baseScale * state.camera.zoom) / 110.57;
-    const candidates = [5, 10, 20, 50, 100, 200, 300, 500];
+    const candidates = [5, 10, 20, 50, 100, 200, 300, 500, 1000];
     let bestKm = 200;
     for (const km of candidates) {
-      if (km * pxPerKm >= 55 && km * pxPerKm <= 130) {
+      if (km * pxPerKm >= 55 && km * pxPerKm <= 135) {
         bestKm = km;
         break;
       }
@@ -1247,7 +1360,7 @@
         const dy = sy - state.dragStart.y;
         if (Math.hypot(dx, dy) > 4) state.dragStart.moved = true;
         const s = state.baseScale * state.camera.zoom;
-        state.camera.lon = state.dragStart.lon - dx / (COS_LAT * s);
+        state.camera.lon = state.dragStart.lon - dx / (state.cosLat * s);
         state.camera.lat = state.dragStart.lat + dy / s;
         tooltip.classList.add("hidden");
         invalidateStatic();
@@ -1259,7 +1372,9 @@
       state.lastHitTestTime = now;
 
       const [lon, lat] = screenToLonLat(sx, sy);
-      coordsEl.textContent = `${Math.abs(lat).toFixed(2)}°S, ${Math.abs(lon).toFixed(2)}°W • SIRGAS 2000`;
+      const ns = lat >= 0 ? "°N" : "°S";
+      const ew = lon >= 0 ? "°E" : "°W";
+      coordsEl.textContent = `${Math.abs(lat).toFixed(2)}${ns}, ${Math.abs(lon).toFixed(2)}${ew} • SIRGAS 2000`;
 
       if (e.target === canvas) {
         const hit = hitTest(sx, sy);
@@ -1353,19 +1468,38 @@
       audio.setVolume(Number(e.target.value) / 100);
     });
 
-    // Região Hidrográfica filter
-    document.querySelectorAll("#filter-regiao button").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll("#filter-regiao button").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        state.filters.regiao = btn.dataset.regiao;
-        state.filters.baciaNo = "all";
-        document.getElementById("filter-bacia").value = "all";
-        document.getElementById("btn-clear-bacia").classList.add("hidden");
-        updateStats();
-        invalidateStatic();
+    // Territory (Brasil / UF) selector
+    const scopeSel = document.getElementById("scope-select");
+    if (scopeSel) {
+      scopeSel.addEventListener("change", (e) => {
+        loadScope(e.target.value);
       });
+    }
+    const btnFallbackMs = document.getElementById("btn-fallback-ms");
+    if (btnFallbackMs) btnFallbackMs.addEventListener("click", () => loadScope("MS"));
+    const btnFallbackBr = document.getElementById("btn-fallback-br");
+    if (btnFallbackBr) btnFallbackBr.addEventListener("click", () => loadScope("BR"));
+
+    // Região Hidrográfica filter (delegated for dynamic buttons + select)
+    const regGroup = document.getElementById("filter-regiao");
+    const regSelect = document.getElementById("filter-regiao-select");
+    const applyRegiaoFilter = (regValue) => {
+      state.filters.regiao = regValue;
+      state.filters.baciaNo = "all";
+      document.getElementById("filter-bacia").value = "all";
+      document.getElementById("btn-clear-bacia").classList.add("hidden");
+      regGroup.querySelectorAll("button").forEach((b) => b.classList.toggle("active", b.dataset.regiao === regValue));
+      if (regSelect) regSelect.value = regValue;
+      updateStats();
+      invalidateStatic();
+    };
+    regGroup.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-regiao]");
+      if (btn) applyRegiaoFilter(btn.dataset.regiao);
     });
+    if (regSelect) {
+      regSelect.addEventListener("change", (e) => applyRegiaoFilter(e.target.value));
+    }
 
     // Sub-bacia filter
     const selBacia = document.getElementById("filter-bacia");
@@ -1472,6 +1606,8 @@
       state.filters.baciasBorders = true;
       state.filters.hidrogeo = false;
       document.querySelectorAll("#filter-regiao button").forEach((b) => b.classList.toggle("active", b.dataset.regiao === "all"));
+      const regSel = document.getElementById("filter-regiao-select");
+      if (regSel) regSel.value = "all";
       document.querySelectorAll("#filter-regime button").forEach((b) => b.classList.toggle("active", b.dataset.regime === "all"));
       selBacia.value = "all";
       btnClearBacia.classList.add("hidden");
@@ -1601,29 +1737,213 @@
   }
 
   // -------------------------------------------------------------------------
-  // Bootstrap: Load all pre-processed GIS datasets
+  // Dynamic Territory Loader (MS legacy, BR overview, or any UF)
   // -------------------------------------------------------------------------
-  async function init() {
-    resize();
-    setupEvents();
+  function computeRingsBounds(rings) {
+    let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
+    for (const r of rings || []) {
+      for (const p of r) {
+        if (p[0] < minLon) minLon = p[0];
+        if (p[0] > maxLon) maxLon = p[0];
+        if (p[1] < minLat) minLat = p[1];
+        if (p[1] > maxLat) maxLat = p[1];
+      }
+    }
+    return isFinite(minLon) ? { minLon, maxLon, minLat, maxLat } : { ...DEFAULT_MS_BOUNDS };
+  }
+
+  function updateTerritoryUI(scope, scopeName, data) {
+    const titleEl = document.getElementById("app-title");
+    if (titleEl) {
+      titleEl.textContent = scope === "BR" ? "Hidrografia do Brasil" : `Hidrografia — ${scopeName}`;
+    }
+    document.title = `Mapa Hidrográfico Interativo — ${scopeName}`;
+    const scopeSel = document.getElementById("scope-select");
+    if (scopeSel && scopeSel.value !== scope) scopeSel.value = scope;
+
+    // Collect distinct hydrographic regions present in bacias or watercourses
+    const regSet = new Set();
+    for (const b of data.bacias) if (b.regiao) regSet.add(b.regiao);
+    for (const f of data.principais) if (f.rg && f.rg !== "Brasil") regSet.add(f.rg);
+    const regioes = Array.from(regSet);
+    state.availableRegioes = regioes;
+
+    // Update Região Hidrográfica control (segmented buttons for <=3, dropdown for >3)
+    const regGroup = document.getElementById("filter-regiao");
+    const regSelect = document.getElementById("filter-regiao-select");
+    if (regioes.length <= 3) {
+      regGroup.classList.remove("hidden");
+      if (regSelect) regSelect.classList.add("hidden");
+      regGroup.innerHTML = `<button data-regiao="all" class="active">Todas</button>` +
+        regioes.map((rg) => {
+          const cls = rg === "Paraguai" ? "seg-paraguai" : (rg === "Paraná" ? "seg-parana" : "");
+          return `<button data-regiao="${rg}" class="${cls}">${rg}</button>`;
+        }).join("");
+    } else {
+      regGroup.classList.add("hidden");
+      if (regSelect) {
+        regSelect.classList.remove("hidden");
+        regSelect.innerHTML = `<option value="all">Todas as ${regioes.length} Regiões Hidrográficas</option>` +
+          regioes.map((rg) => `<option value="${rg}">${rg}</option>`).join("");
+      }
+    }
+
+    // Update Sub-bacias dropdown
+    const selBacia = document.getElementById("filter-bacia");
+    const baciaLbl = document.getElementById("lbl-bacias-section");
+    if (baciaLbl) {
+      baciaLbl.textContent = scope === "MS" ? "Sub-bacias (UPGs)" : (scope === "BR" ? "Regiões Hidrográficas" : "Bacias / Regiões");
+    }
+    selBacia.innerHTML = `<option value="all">Todas (${data.bacias.length})</option>`;
+    if (regioes.length > 1 && data.bacias.length > regioes.length) {
+      for (const rg of regioes) {
+        const grp = document.createElement("optgroup");
+        grp.label = `Região Hidrográfica — ${rg}`;
+        for (const b of data.bacias.filter((x) => x.regiao === rg)) {
+          const opt = document.createElement("option");
+          opt.value = b.no;
+          opt.textContent = `${b.no}. ${b.nome} (${(b.area_km2 || 0).toLocaleString("pt-BR")} km²)`;
+          grp.appendChild(opt);
+        }
+        if (grp.children.length) selBacia.appendChild(grp);
+      }
+    } else {
+      for (const b of data.bacias) {
+        const opt = document.createElement("option");
+        opt.value = b.no;
+        opt.textContent = `${b.no}. ${b.nome} (${(b.area_km2 || 0).toLocaleString("pt-BR")} km²)`;
+        selBacia.appendChild(opt);
+      }
+    }
+
+    // Dynamic legend for regions
+    const legReg = document.getElementById("legend-regioes");
+    if (legReg) {
+      const items = (regioes.length ? regioes : ["Paraná"]).slice(0, 8).map((rg) => {
+        const col = getRegionStyle(rg, state.theme).main;
+        return `<div class="legend-item"><span class="leg-line" style="background:${col}"></span><span>${rg}</span></div>`;
+      }).join("");
+      legReg.innerHTML = `<div class="legend-group-title">Regiões Hidrográficas</div>${items}`;
+    }
+
+    // Layer counts & visibility of optional layers
+    document.getElementById("cnt-principais").textContent = `(${data.principais.length})`;
+    document.getElementById("cnt-afluentes").textContent = `(${data.afluentes.length})`;
+    document.getElementById("cnt-corregos").textContent = `(${data.corregos.length.toLocaleString("pt-BR")})`;
+
+    const lblCid = document.getElementById("lbl-cidades");
+    if (lblCid) lblCid.textContent = data.cidades.length ? `Centros Urbanos (${data.cidades.length})` : "Centros Urbanos";
+    const lblBac = document.getElementById("lbl-bacias-borders");
+    if (lblBac) lblBac.textContent = data.bacias.length ? `Divisas das Bacias (${data.bacias.length})` : "Divisas das Bacias";
+    const lblPan = document.getElementById("lbl-pantanal");
+    if (lblPan) lblPan.textContent = scope === "MS" ? "Pantanal / Áreas Alagadas" : "Áreas Alagadas / Várzeas";
+
+    const rowHidro = document.getElementById("row-hidrogeo");
+    if (rowHidro) rowHidro.classList.toggle("hidden", !data.hidrogeo.length);
+    const rowPan = document.getElementById("row-pantanal");
+    if (rowPan) rowPan.classList.toggle("hidden", !(data.pantanal && data.pantanal.rings && data.pantanal.rings.length));
+    const rowMassas = document.getElementById("row-massas");
+    if (rowMassas) rowMassas.classList.toggle("hidden", !data.massas.length);
+
+    const locCap = document.getElementById("locator-caption");
+    if (locCap) {
+      locCap.textContent = scope === "MS"
+        ? "Divisor: Paraguai (1) • Paraná (2)"
+        : (scope === "BR" ? "Brasil • 12 Regiões Hidrográficas" : `${scopeName} (${scope}) • SIRGAS 2000`);
+    }
+
+    const credits = document.getElementById("credits-text");
+    if (credits) {
+      credits.innerHTML = scope === "MS"
+        ? "Fontes oficiais: <strong>SGB/CPRM (2024)</strong> Mapa Hidrogeológico de MS, <strong>IMASUL/SEMAC</strong> Base Hidrográfica SIRGAS 2000 &amp; <strong>Esri World Imagery</strong>."
+        : "Fontes oficiais: <strong>ANA / SNIRH</strong> (BHO 6 &amp; Regiões Hidrográficas), <strong>IBGE</strong> (Malhas 2025 &amp; BC250) &amp; <strong>Esri World Imagery</strong>.";
+    }
+  }
+
+  async function loadScope(rawScope) {
+    const scope = (rawScope || "MS").toUpperCase();
+    const scopeName = UF_NAMES[scope] || scope;
+    const overlay = document.getElementById("loading-overlay");
+    const spinner = document.getElementById("loading-spinner");
+    const loadText = document.getElementById("loading-text");
+    const loadActions = document.getElementById("loading-actions");
+
+    overlay.classList.remove("hidden");
+    if (spinner) spinner.classList.remove("hidden");
+    if (loadActions) loadActions.classList.add("hidden");
+    loadText.textContent = `Carregando base hidrográfica de ${scopeName}...`;
+
+    const fetchJson = async (url) => {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(`${r.status} ${url}`);
+      return r.json();
+    };
+    const fetchOptional = async (url, fallback) => {
+      try {
+        const r = await fetch(url);
+        return r.ok ? await r.json() : fallback;
+      } catch {
+        return fallback;
+      }
+    };
 
     try {
-      const fetchJson = (url) => fetch(url).then((r) => {
-        if (!r.ok) throw new Error(`Falha ao carregar ${url}`);
-        return r.json();
-      });
+      let boundary = null, estados = [], bacias = [], cidades = [], pantanal = null;
+      let massas = [], hidrogeo = [], principais = [], afluentes = [], corregos = [];
+      let bounds = null, cosLat = null;
 
-      const [boundary, bacias, cidades, pantanal, massas, hidrogeo, principais, afluentes, corregos] = await Promise.all([
-        fetchJson("data/ms_boundary.json"),
-        fetchJson("data/bacias.json"),
-        fetchJson("data/cidades.json"),
-        fetchJson("data/pantanal.json"),
-        fetchJson("data/massas_agua.json"),
-        fetchJson("data/hidrogeologia.json"),
-        fetchJson("data/rios_principais.json"),
-        fetchJson("data/afluentes.json"),
-        fetchJson("data/corregos.json"),
-      ]);
+      if (scope === "MS") {
+        [boundary, bacias, cidades, pantanal, massas, hidrogeo, principais, afluentes, corregos] = await Promise.all([
+          fetchJson("data/ms_boundary.json"),
+          fetchJson("data/bacias.json"),
+          fetchJson("data/cidades.json"),
+          fetchJson("data/pantanal.json"),
+          fetchJson("data/massas_agua.json"),
+          fetchJson("data/hidrogeologia.json"),
+          fetchJson("data/rios_principais.json"),
+          fetchJson("data/afluentes.json"),
+          fetchJson("data/corregos.json"),
+        ]);
+        bounds = { ...DEFAULT_MS_BOUNDS };
+        cosLat = Math.cos((-20.6 * Math.PI) / 180);
+      } else if (scope === "BR") {
+        const base = "data/br";
+        const manifest = await fetchOptional(`${base}/manifest.json`, null);
+        [estados, bacias, cidades, principais] = await Promise.all([
+          fetchJson(`${base}/estados.json`),
+          fetchOptional(`${base}/bacias.json`, []),
+          fetchOptional(`${base}/cidades.json`, []),
+          fetchOptional(`${base}/rios_principais.json`, []),
+        ]);
+        bounds = (manifest && manifest.bounds) || { minLon: -74.0, maxLon: -34.5, minLat: -34.0, maxLat: 5.5 };
+        cosLat = (manifest && manifest.cos_lat) || Math.cos((-14.2 * Math.PI) / 180);
+      } else {
+        const base = `data/uf/${scope.toLowerCase()}`;
+        const manifest = await fetchOptional(`${base}/manifest.json`, null);
+        boundary = await fetchJson(`${base}/boundary.json`);
+        [bacias, cidades, pantanal, massas, hidrogeo, principais, afluentes, corregos] = await Promise.all([
+          fetchOptional(`${base}/bacias.json`, []),
+          fetchOptional(`${base}/cidades.json`, []),
+          fetchOptional(`${base}/alagadas.json`, null),
+          fetchOptional(`${base}/massas_agua.json`, []),
+          fetchOptional(`${base}/hidrogeologia.json`, []),
+          fetchOptional(`${base}/rios_principais.json`, []),
+          fetchOptional(`${base}/afluentes.json`, []),
+          fetchOptional(`${base}/corregos.json`, []),
+        ]);
+        bounds = (manifest && manifest.bounds) || boundary.bounds || computeRingsBounds(boundary.rings);
+        const midLat = (bounds.minLat + bounds.maxLat) * 0.5;
+        cosLat = (manifest && manifest.cos_lat) || boundary.cos_lat || Math.cos((midLat * Math.PI) / 180);
+      }
+
+      state.scope = scope;
+      state.scopeName = scopeName;
+      state.bounds = bounds;
+      state.cosLat = cosLat;
+      state.homeCenter = {
+        lon: (bounds.minLon + bounds.maxLon) * 0.5,
+        lat: (bounds.minLat + bounds.maxLat) * 0.5,
+      };
 
       prepareWatercourses(principais);
       prepareWatercourses(afluentes);
@@ -1631,6 +1951,7 @@
 
       state.data = {
         boundary,
+        estados,
         bacias,
         cidades,
         pantanal,
@@ -1642,35 +1963,53 @@
         allWatercourses: [...principais, ...afluentes, ...corregos],
       };
 
-      // Populate sub-bacias dropdown
-      const selBacia = document.getElementById("filter-bacia");
-      const grpParaguai = document.createElement("optgroup");
-      grpParaguai.label = "Região Hidrográfica do Paraguai (Oeste)";
-      const grpParana = document.createElement("optgroup");
-      grpParana.label = "Região Hidrográfica do Paraná (Leste)";
-      for (const b of bacias) {
-        const opt = document.createElement("option");
-        opt.value = b.no;
-        opt.textContent = `${b.no}. ${b.nome} (${b.area_km2.toLocaleString("pt-BR")} km²)`;
-        (b.regiao === "Paraguai" ? grpParaguai : grpParana).appendChild(opt);
-      }
-      selBacia.appendChild(grpParaguai);
-      selBacia.appendChild(grpParana);
+      // Reset territory-specific filters & selection
+      state.filters.regiao = "all";
+      state.filters.baciaNo = "all";
+      state.selected = null;
+      state.hovered = null;
+      openInspector(null);
+      document.getElementById("btn-clear-bacia").classList.add("hidden");
 
-      // Counts
-      document.getElementById("cnt-principais").textContent = `(${principais.length})`;
-      document.getElementById("cnt-afluentes").textContent = `(${afluentes.length})`;
-      document.getElementById("cnt-corregos").textContent = `(${corregos.length.toLocaleString("pt-BR")})`;
+      // Sync URL query param (?uf=XX)
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set("uf", scope);
+        window.history.replaceState({}, "", url.toString());
+      } catch (_) {}
+
+      updateTerritoryUI(scope, scopeName, state.data);
+      computeBaseScale();
+      state.camera.lon = state.homeCenter.lon;
+      state.camera.lat = state.homeCenter.lat;
+      state.camera.zoom = 1.0;
+      state.camera.animating = false;
 
       updateStats();
+      updateScaleBar();
       drawLocatorInset();
-      document.getElementById("loading-overlay").classList.add("hidden");
+      invalidateStatic();
+      overlay.classList.add("hidden");
       scheduleLoop();
     } catch (err) {
-      document.getElementById("loading-text").textContent =
-        "Erro ao carregar os dados. Execute um servidor HTTP local (ex: python3 -m http.server -d web 8080). Detalhe: " + err.message;
+      if (spinner) spinner.classList.add("hidden");
+      if (loadActions) loadActions.classList.remove("hidden");
+      const cmd = scope === "BR"
+        ? "python3 scripts/process_brasil.py --brasil"
+        : `python3 scripts/process_brasil.py --uf ${scope}`;
+      loadText.innerHTML =
+        `Dados de <strong>${scopeName} (${scope})</strong> ainda não foram gerados em <code>web/data/</code>.<br/><br/>` +
+        `Execute no terminal:<br/><code>${cmd}</code>`;
       console.error(err);
     }
+  }
+
+  function init() {
+    resize();
+    setupEvents();
+    const params = new URLSearchParams(window.location.search);
+    const initialScope = (params.get("uf") || "MS").toUpperCase();
+    loadScope(initialScope);
   }
 
   init();
