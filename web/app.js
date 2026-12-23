@@ -237,7 +237,7 @@
       corregos: true,
       regime: "all", // 'all' | 'P' | 'I'
       flowParticles: true,
-      flowArrows: true,
+      flowArrows: false,
       riverLabels: true,
       flowSpeed: 1.0,
       cidades: true,
