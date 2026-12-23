@@ -528,9 +528,11 @@ def main():
         print("6/6 Processing hydrologically-oriented watercourses (CURSO_DE_AGUA_SIRGAS_2000_1)...")
         c_rows = read_dbf(z, "CURSO_DE_AGUA_SIRGAS_2000_1.dbf", "utf-8")
 
-        # Group named watercourses by (tier, normalized_name, regime)
+        BORDER_TRUNK_RIVERS = {"rio paraguai", "rio paraná", "rio paranaíba", "rio grande"}
+
+        # Group named watercourses by (nome, sub-basin) so homonyms in different basins stay separate!
+        # Only border trunk rivers (Paraguai, Paraná, Paranaíba, Grande) remain unified across sub-basins.
         grouped = defaultdict(list)
-        meta_info = {}
         total_named = 0
 
         for (kind, rings), row in zip(iter_shp(z, "CURSO_DE_AGUA_SIRGAS_2000_1.shp"), c_rows):
@@ -540,20 +542,26 @@ def main():
             if not nome:
                 continue
             total_named += 1
-            tier = classify_watercourse(nome)
+            low = nome.lower()
             regime = (row.get("REGIME") or "Permanente").strip() or "Permanente"
             for r in rings:
                 if len(r) < 2:
                     continue
-                grouped[(tier, nome)].append((r, regime))
+                if low in BORDER_TRUNK_RIVERS:
+                    b_key = "trunk"
+                else:
+                    mid = r[len(r) // 2]
+                    b_no, _, _ = lookup_bacia(mid[0], mid[1])
+                    b_key = b_no
+                grouped[(nome, b_key)].append((r, regime))
 
-        print(f"  Named segments scanned: {total_named}, unique named watercourses: {len(grouped)}")
+        print(f"  Named segments scanned: {total_named}, basin-separated watercourses: {len(grouped)}")
 
         out_principais = []
         out_afluentes = []
         out_corregos = []
 
-        for (tier, nome), seg_items in grouped.items():
+        for (nome, b_key), seg_items in grouped.items():
             raw_segs = [s[0] for s in seg_items]
             # Majority regime
             perm_cnt = sum(1 for _, reg in seg_items if reg.lower().startswith("perm"))
@@ -570,6 +578,13 @@ def main():
                 total_km += line_length_km(m)
                 net_dx += m[-1][0] - m[0][0]
                 net_dy += m[-1][1] - m[0][1]
+
+            tier = classify_watercourse(nome)
+            # If a homonym shares a main-river name (e.g. small Rio Taquari in Paraná basin)
+            # but is short, classify it as afluente rather than Rio Principal
+            low = nome.lower()
+            if tier == "principal" and low not in BORDER_TRUNK_RIVERS and total_km < 45.0:
+                tier = "afluente"
 
             # Filter tiny córregos/ribeirões to keep browser super fast while preserving rich detail
             if tier == "corrego" and total_km < 12.0:
@@ -591,17 +606,20 @@ def main():
             if not lines:
                 continue
 
-            # Find midpoint for basin lookup
-            longest = max(lines, key=len)
-            mid = longest[len(longest) // 2]
-            b_no, b_nome, regiao = lookup_bacia(mid[0], mid[1])
-
-            # Special known overrides for border rivers
-            low = nome.lower()
-            if low == "rio paraguai":
-                regiao = "Paraguai"
-            elif low in ("rio paraná", "rio paranaíba", "rio grande"):
-                regiao = "Paraná"
+            # Resolve sub-basin & hydrographic region
+            if b_key == "trunk":
+                longest = max(lines, key=len)
+                mid = longest[len(longest) // 2]
+                b_no, b_nome, regiao = lookup_bacia(mid[0], mid[1])
+                if low == "rio paraguai":
+                    regiao = "Paraguai"
+                else:
+                    regiao = "Paraná"
+            else:
+                b_info = next(b for b in bacias_list if b["no"] == b_key)
+                b_no = b_info["no"]
+                b_nome = b_info["nome"]
+                regiao = b_info["regiao"]
 
             feat = {
                 "n": nome,
