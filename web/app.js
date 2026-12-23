@@ -487,7 +487,7 @@
       f._bbox = [minX, minY, maxX, maxY];
       f._meta = lineMeta;
       f._maxLineDeg = maxLineDeg;
-      f._isIconic = ICONIC_RIVERS.has(f.n);
+      f._isIconic = ICONIC_RIVERS.has(f.n) && (state.scope !== "BR" || (f.km || 0) >= 350);
       f._rank = (f._isIconic ? 10000 : 0) + maxLineDeg * 500 + (f.km || 0);
       f._labelPt = longestLine[Math.floor(longestLine.length * 0.5)];
     }
@@ -2501,7 +2501,12 @@
       }
       for (const f of state.data.allWatercourses) {
         if (normalizeStr(f.n).includes(q)) {
-          matches.push({ type: "water", item: f, label: f.n, meta: `${tierLabel(f.t)}, ${f.b}` });
+          matches.push({
+            type: "water",
+            item: f,
+            label: f.n,
+            meta: `${tierLabel(f.t)}, ${f.b}${f.km ? ` (~${f.km} km)` : ""}`,
+          });
         }
         if (matches.length >= 24) break;
       }

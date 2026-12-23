@@ -439,6 +439,67 @@ def merge_directed_segments(segments, snap_tol=0.001):
     return merged
 
 
+def _sample_polyline(line, min_step):
+    """Subsample polyline vertices keeping start/end and points spaced by ~min_step."""
+    pts = [line[0]]
+    min_step2 = min_step * min_step
+    lx, ly = line[0]
+    for p in line[1:-1]:
+        dx = p[0] - lx
+        dy = p[1] - ly
+        if dx * dx + dy * dy >= min_step2:
+            pts.append(p)
+            lx, ly = p
+    if line[-1] != pts[-1]:
+        pts.append(line[-1])
+    return pts
+
+
+def split_spatial_components(lines, gap_tol=0.2):
+    """Split disconnected homonymous river segments into separate spatial components via spatial grid hash."""
+    n = len(lines)
+    if n <= 1:
+        return [lines] if lines else []
+
+    parent = list(range(n))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    tol2 = gap_tol * gap_tol
+    inv_tol = 1.0 / gap_tol
+    min_step = gap_tol * 0.25
+    grid = defaultdict(list)
+
+    for i, line in enumerate(lines):
+        pts = _sample_polyline(line, min_step)
+        for x, y in pts:
+            gx = math.floor(x * inv_tol)
+            gy = math.floor(y * inv_tol)
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    cell = grid.get((gx + dx, gy + dy))
+                    if not cell:
+                        continue
+                    for j, x2, y2 in cell:
+                        ri, rj = find(i), find(j)
+                        if ri == rj:
+                            continue
+                        ddx = x - x2
+                        ddy = y - y2
+                        if ddx * ddx + ddy * ddy <= tol2:
+                            parent[ri] = rj
+            grid[(gx, gy)].append((i, x, y))
+
+    clusters = defaultdict(list)
+    for i in range(n):
+        clusters[find(i)].append(lines[i])
+    return list(clusters.values())
+
+
 def ensure_bc250_gpkg():
     """Extract bc250 .gpkg once into raw_data/ and reuse it across all UFs."""
     zip_path = RAW_FILES["bc250"]
@@ -690,29 +751,31 @@ def process_brasil_overview(ufs, regioes, out_dir, bc250_conn=None):
             if rough_km < 220.0:
                 continue
             merged = merge_directed_segments(raw_segs, snap_tol=0.004)
-            total_km = sum(line_length_km(m, 0.96) for m in merged)
-            if total_km < 220.0:
-                continue
-            net_dx = sum(m[-1][0] - m[0][0] for m in merged)
-            net_dy = sum(m[-1][1] - m[0][1] for m in merged)
-            simp_lines = [round_ring(dp_simplify(m, 0.025), 3) for m in merged if len(m) >= 2]
-            simp_lines = [l for l in simp_lines if len(l) >= 2]
-            if not simp_lines:
-                continue
-            longest = max(simp_lines, key=len)
-            mid = longest[len(longest) // 2]
-            b_no, b_nome = lookup_br_regiao(mid[0], mid[1])
-            out_main.append({
-                "n": nome,
-                "t": "principal",
-                "r": "P",
-                "rg": b_nome,
-                "bn": b_no,
-                "b": b_nome,
-                "km": round(total_km, 1),
-                "dir": cardinal_direction(net_dx, net_dy),
-                "l": simp_lines,
-            })
+            # Separate spatially distinct homonymous rivers (e.g. Rio Negro AM / MS / PR)
+            for comp in split_spatial_components(merged, gap_tol=0.2):
+                total_km = sum(line_length_km(m, 0.96) for m in comp)
+                if total_km < 220.0:
+                    continue
+                net_dx = sum(m[-1][0] - m[0][0] for m in comp)
+                net_dy = sum(m[-1][1] - m[0][1] for m in comp)
+                simp_lines = [round_ring(dp_simplify(m, 0.025), 3) for m in comp if len(m) >= 2]
+                simp_lines = [l for l in simp_lines if len(l) >= 2]
+                if not simp_lines:
+                    continue
+                longest = max(simp_lines, key=len)
+                mid = longest[len(longest) // 2]
+                b_no, b_nome = lookup_br_regiao(mid[0], mid[1])
+                out_main.append({
+                    "n": nome,
+                    "t": "principal",
+                    "r": "P",
+                    "rg": b_nome,
+                    "bn": b_no,
+                    "b": b_nome,
+                    "km": round(total_km, 1),
+                    "dir": cardinal_direction(net_dx, net_dy),
+                    "l": simp_lines,
+                })
         out_main.sort(key=lambda x: -x["km"])
         save_json(out_dir, "rios_principais.json", out_main)
     else:
@@ -837,48 +900,52 @@ def process_single_uf(sigla, ufs, regioes, out_dir, bc250_conn=None):
             regime_ch = "P" if perm_cnt >= len(seg_items) / 2 else "I"
             merged = merge_directed_segments(raw_segs, snap_tol=0.0015)
 
-            total_km = 0.0
-            net_dx = 0.0
-            net_dy = 0.0
-            for m in merged:
-                total_km += line_length_km(m, cos_lat)
-                net_dx += m[-1][0] - m[0][0]
-                net_dy += m[-1][1] - m[0][1]
-
-            tier = classify_watercourse(nome, total_km)
-            if tier == "corrego" and total_km < 12.0:
-                continue
-            if tier == "ribeirao" and total_km < 8.0:
-                continue
-            if tier == "afluente" and total_km < 6.0:
-                continue
-
-            tol = 0.004 if tier == "principal" else (0.006 if tier in ("afluente", "ribeirao") else 0.008)
-            digits = 4 if tier == "principal" else 3
-            simp_lines = [round_ring(dp_simplify(m, tol), digits) for m in merged if len(m) >= 2]
-            simp_lines = [l for l in simp_lines if len(l) >= 2]
-            if not simp_lines:
-                continue
-
+            low_first = (nome.lower().split()[0] if nome else "")
+            gap_tol = 0.2 if low_first in ("rio", "riozinho") else 0.08
             b_info = next((b for b in bacias_out if b["no"] == b_no), None)
             b_nome = b_info["nome"] if b_info else u["nome"]
-            feat = {
-                "n": nome,
-                "t": tier,
-                "r": regime_ch,
-                "rg": b_nome,
-                "bn": b_no,
-                "b": b_nome,
-                "km": round(total_km, 1),
-                "dir": cardinal_direction(net_dx, net_dy),
-                "l": simp_lines,
-            }
-            if tier == "principal":
-                out_p.append(feat)
-            elif tier in ("afluente", "ribeirao"):
-                out_a.append(feat)
-            else:
-                out_c.append(feat)
+
+            for comp in split_spatial_components(merged, gap_tol=gap_tol):
+                total_km = 0.0
+                net_dx = 0.0
+                net_dy = 0.0
+                for m in comp:
+                    total_km += line_length_km(m, cos_lat)
+                    net_dx += m[-1][0] - m[0][0]
+                    net_dy += m[-1][1] - m[0][1]
+
+                tier = classify_watercourse(nome, total_km)
+                if tier == "corrego" and total_km < 12.0:
+                    continue
+                if tier == "ribeirao" and total_km < 8.0:
+                    continue
+                if tier == "afluente" and total_km < 6.0:
+                    continue
+
+                tol = 0.004 if tier == "principal" else (0.006 if tier in ("afluente", "ribeirao") else 0.008)
+                digits = 4 if tier == "principal" else 3
+                simp_lines = [round_ring(dp_simplify(m, tol), digits) for m in comp if len(m) >= 2]
+                simp_lines = [l for l in simp_lines if len(l) >= 2]
+                if not simp_lines:
+                    continue
+
+                feat = {
+                    "n": nome,
+                    "t": tier,
+                    "r": regime_ch,
+                    "rg": b_nome,
+                    "bn": b_no,
+                    "b": b_nome,
+                    "km": round(total_km, 1),
+                    "dir": cardinal_direction(net_dx, net_dy),
+                    "l": simp_lines,
+                }
+                if tier == "principal":
+                    out_p.append(feat)
+                elif tier in ("afluente", "ribeirao"):
+                    out_a.append(feat)
+                else:
+                    out_c.append(feat)
 
         for arr in (out_p, out_a, out_c):
             arr.sort(key=lambda x: -x["km"])

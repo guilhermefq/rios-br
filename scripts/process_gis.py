@@ -257,6 +257,67 @@ def merge_directed_segments(segments, snap_tol=0.0008):
     return merged
 
 
+def _sample_polyline(line, min_step):
+    """Subsample polyline vertices keeping start/end and points spaced by ~min_step."""
+    pts = [line[0]]
+    min_step2 = min_step * min_step
+    lx, ly = line[0]
+    for p in line[1:-1]:
+        dx = p[0] - lx
+        dy = p[1] - ly
+        if dx * dx + dy * dy >= min_step2:
+            pts.append(p)
+            lx, ly = p
+    if line[-1] != pts[-1]:
+        pts.append(line[-1])
+    return pts
+
+
+def split_spatial_components(lines, gap_tol=0.2):
+    """Split disconnected homonymous river segments into separate spatial components via spatial grid hash."""
+    n = len(lines)
+    if n <= 1:
+        return [lines] if lines else []
+
+    parent = list(range(n))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    tol2 = gap_tol * gap_tol
+    inv_tol = 1.0 / gap_tol
+    min_step = gap_tol * 0.25
+    grid = defaultdict(list)
+
+    for i, line in enumerate(lines):
+        pts = _sample_polyline(line, min_step)
+        for x, y in pts:
+            gx = math.floor(x * inv_tol)
+            gy = math.floor(y * inv_tol)
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    cell = grid.get((gx + dx, gy + dy))
+                    if not cell:
+                        continue
+                    for j, x2, y2 in cell:
+                        ri, rj = find(i), find(j)
+                        if ri == rj:
+                            continue
+                        ddx = x - x2
+                        ddy = y - y2
+                        if ddx * ddx + ddy * ddy <= tol2:
+                            parent[ri] = rj
+            grid[(gx, gy)].append((i, x, y))
+
+    clusters = defaultdict(list)
+    for i in range(n):
+        clusters[find(i)].append(lines[i])
+    return list(clusters.values())
+
+
 # ---------------------------------------------------------------------------
 # Main river names (principais rios de MS)
 # ---------------------------------------------------------------------------
@@ -570,74 +631,79 @@ def main():
             # Merge connected upstream -> downstream segments!
             merged = merge_directed_segments(raw_segs, snap_tol=0.001)
 
-            # Compute total length & net flow direction
-            total_km = 0.0
-            net_dx = 0.0
-            net_dy = 0.0
-            for m in merged:
-                total_km += line_length_km(m)
-                net_dx += m[-1][0] - m[0][0]
-                net_dy += m[-1][1] - m[0][1]
-
-            tier = classify_watercourse(nome)
-            # If a homonym shares a main-river name (e.g. small Rio Taquari in Paraná basin)
-            # but is short, classify it as afluente rather than Rio Principal
             low = nome.lower()
-            if tier == "principal" and low not in BORDER_TRUNK_RIVERS and total_km < 45.0:
-                tier = "afluente"
+            low_first = low.split()[0] if low else ""
+            gap_tol = 0.2 if low_first in ("rio", "riozinho") else 0.08
+            components = [merged] if b_key == "trunk" else split_spatial_components(merged, gap_tol=gap_tol)
 
-            # Filter tiny córregos/ribeirões to keep browser super fast while preserving rich detail
-            if tier == "corrego" and total_km < 12.0:
-                continue
-            if tier == "ribeirao" and total_km < 8.0:
-                continue
-            if tier == "afluente" and total_km < 6.0:
-                continue
+            for comp in components:
+                # Compute total length & net flow direction
+                total_km = 0.0
+                net_dx = 0.0
+                net_dy = 0.0
+                for m in comp:
+                    total_km += line_length_km(m)
+                    net_dx += m[-1][0] - m[0][0]
+                    net_dy += m[-1][1] - m[0][1]
 
-            # Simplify tolerance by tier
-            tol = 0.004 if tier == "principal" else (0.006 if tier in ("afluente", "ribeirao") else 0.008)
-            digits = 4 if tier == "principal" else 3
+                tier = classify_watercourse(nome)
+                # If a homonym shares a main-river name (e.g. small Rio Taquari in Paraná basin)
+                # but is short, classify it as afluente rather than Rio Principal
+                if tier == "principal" and low not in BORDER_TRUNK_RIVERS and total_km < 45.0:
+                    tier = "afluente"
 
-            lines = []
-            for m in merged:
-                sm = dp_simplify(m, tol)
-                if len(sm) >= 2:
-                    lines.append(round_ring(sm, digits))
-            if not lines:
-                continue
+                # Filter tiny córregos/ribeirões to keep browser super fast while preserving rich detail
+                if tier == "corrego" and total_km < 12.0:
+                    continue
+                if tier == "ribeirao" and total_km < 8.0:
+                    continue
+                if tier == "afluente" and total_km < 6.0:
+                    continue
 
-            # Resolve sub-basin & hydrographic region
-            if b_key == "trunk":
-                longest = max(lines, key=len)
-                mid = longest[len(longest) // 2]
-                b_no, b_nome, regiao = lookup_bacia(mid[0], mid[1])
-                if low == "rio paraguai":
-                    regiao = "Paraguai"
+                # Simplify tolerance by tier
+                tol = 0.004 if tier == "principal" else (0.006 if tier in ("afluente", "ribeirao") else 0.008)
+                digits = 4 if tier == "principal" else 3
+
+                lines = []
+                for m in comp:
+                    sm = dp_simplify(m, tol)
+                    if len(sm) >= 2:
+                        lines.append(round_ring(sm, digits))
+                if not lines:
+                    continue
+
+                # Resolve sub-basin & hydrographic region
+                if b_key == "trunk":
+                    longest = max(lines, key=len)
+                    mid = longest[len(longest) // 2]
+                    b_no, b_nome, regiao = lookup_bacia(mid[0], mid[1])
+                    if low == "rio paraguai":
+                        regiao = "Paraguai"
+                    else:
+                        regiao = "Paraná"
                 else:
-                    regiao = "Paraná"
-            else:
-                b_info = next(b for b in bacias_list if b["no"] == b_key)
-                b_no = b_info["no"]
-                b_nome = b_info["nome"]
-                regiao = b_info["regiao"]
+                    b_info = next(b for b in bacias_list if b["no"] == b_key)
+                    b_no = b_info["no"]
+                    b_nome = b_info["nome"]
+                    regiao = b_info["regiao"]
 
-            feat = {
-                "n": nome,
-                "t": tier,
-                "r": regime[0],  # 'P' or 'I'
-                "rg": regiao,    # 'Paraguai' or 'Paraná'
-                "bn": b_no,
-                "b": b_nome,
-                "km": round(total_km, 1),
-                "dir": cardinal_direction(net_dx, net_dy),
-                "l": lines,
-            }
-            if tier == "principal":
-                out_principais.append(feat)
-            elif tier in ("afluente", "ribeirao"):
-                out_afluentes.append(feat)
-            else:
-                out_corregos.append(feat)
+                feat = {
+                    "n": nome,
+                    "t": tier,
+                    "r": regime[0],  # 'P' or 'I'
+                    "rg": regiao,    # 'Paraguai' or 'Paraná'
+                    "bn": b_no,
+                    "b": b_nome,
+                    "km": round(total_km, 1),
+                    "dir": cardinal_direction(net_dx, net_dy),
+                    "l": lines,
+                }
+                if tier == "principal":
+                    out_principais.append(feat)
+                elif tier in ("afluente", "ribeirao"):
+                    out_afluentes.append(feat)
+                else:
+                    out_corregos.append(feat)
 
         # Sort by length descending so major rivers render & search first
         out_principais.sort(key=lambda x: -x["km"])
