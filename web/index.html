@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mapa Hidrográfico Interativo — Mato Grosso do Sul</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Main Interactive Map Canvas -->
+    <canvas id="map-canvas" aria-label="Mapa hidrográfico interativo de Mato Grosso do Sul"></canvas>
+
+    <!-- Hover Tooltip -->
+    <div id="tooltip" class="tooltip hidden" role="status" aria-live="polite"></div>
+
+    <!-- Top Floating Header -->
+    <header class="topbar glass">
+      <div class="topbar-left">
+        <button id="btn-toggle-sidebar" class="icon-btn" title="Abrir/Fechar Filtros" aria-label="Alternar painel de filtros">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h12M4 18h8"/></svg>
+        </button>
+        <div class="brand">
+          <h1>Hidrografia de Mato Grosso do Sul</h1>
+          <span class="subtitle">Rios, Afluentes, Córregos, Direção de Fluxo &amp; Centros Urbanos • SIRGAS 2000</span>
+        </div>
+      </div>
+
+      <!-- Search Box -->
+      <div class="search-wrap">
+        <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input id="search-input" type="search" placeholder="Buscar rio, córrego, ribeirão, cidade ou sub-bacia..." autocomplete="off" />
+        <div id="search-results" class="search-results hidden"></div>
+      </div>
+
+      <!-- Music & Theme Controls -->
+      <div class="topbar-right">
+        <div class="music-pill" title="Trilha sonora ambiente (Web Audio)">
+          <button id="btn-music-toggle" class="icon-btn music-play" aria-label="Tocar ou pausar música ambiente">
+            <svg id="icon-play" viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+            <svg id="icon-pause" class="hidden" viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+          </button>
+          <div class="eq-bars" id="eq-bars" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </div>
+          <select id="music-track" class="music-select" aria-label="Escolher paisagem sonora">
+            <option value="pantanal">Águas do Pantanal</option>
+            <option value="cerrado">Viola do Cerrado</option>
+            <option value="maracaju">Chuva em Maracaju</option>
+          </select>
+          <input id="music-volume" type="range" min="0" max="100" value="45" class="volume-slider" title="Volume da música" aria-label="Volume da música" />
+        </div>
+
+        <button id="btn-satelite" class="icon-btn theme-btn sat-btn" title="Ativar/Desativar visão de satélite" aria-label="Alternar visão de satélite" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/></svg>
+          <span>Satélite</span>
+        </button>
+
+        <button id="btn-theme" class="icon-btn theme-btn" title="Alternar tema claro e escuro" aria-label="Alternar tema claro e escuro">
+          <svg id="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+          <svg id="icon-moon" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+          <span id="theme-label">Escuro</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Left Filter Sidebar -->
+    <aside id="sidebar" class="sidebar glass">
+      <div class="sidebar-scroll">
+        <!-- Quick Stats -->
+        <section class="panel-section stats-grid">
+          <div class="stat-card">
+            <span class="stat-val" id="stat-cursos">—</span>
+            <span class="stat-lbl">Cursos visíveis</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-val" id="stat-cidades">—</span>
+            <span class="stat-lbl">Centros urbanos</span>
+          </div>
+        </section>
+
+        <!-- Região Hidrográfica -->
+        <section class="panel-section">
+          <h2 class="section-title">Região Hidrográfica</h2>
+          <div class="segmented" id="filter-regiao" role="group" aria-label="Filtrar por região hidrográfica">
+            <button data-regiao="all" class="active">Todas</button>
+            <button data-regiao="Paraguai" class="seg-paraguai">Paraguai</button>
+            <button data-regiao="Paraná" class="seg-parana">Paraná</button>
+          </div>
+        </section>
+
+        <!-- Sub-bacia (UPG 1-15) -->
+        <section class="panel-section">
+          <div class="section-header-row">
+            <h2 class="section-title">Sub-bacias (UPGs)</h2>
+            <button id="btn-clear-bacia" class="link-btn hidden">Limpar</button>
+          </div>
+          <select id="filter-bacia" class="select-input" aria-label="Filtrar por sub-bacia">
+            <option value="all">Todas as 15 sub-bacias de MS</option>
+          </select>
+        </section>
+
+        <!-- Cursos d'Água -->
+        <section class="panel-section">
+          <h2 class="section-title">Cursos d'Água</h2>
+          <label class="toggle-row">
+            <input type="checkbox" id="chk-principais" checked />
+            <span class="swatch swatch-principal"></span>
+            <span class="toggle-text">Rios Principais <small id="cnt-principais"></small></span>
+          </label>
+          <label class="toggle-row">
+            <input type="checkbox" id="chk-afluentes" checked />
+            <span class="swatch swatch-afluente"></span>
+            <span class="toggle-text">Afluentes &amp; Ribeirões <small id="cnt-afluentes"></small></span>
+          </label>
+          <label class="toggle-row">
+            <input type="checkbox" id="chk-corregos" checked />
+            <span class="swatch swatch-corrego"></span>
+            <span class="toggle-text">Córregos &amp; Corixos <small id="cnt-corregos"></small></span>
+          </label>
+
+          <div class="sub-control">
+            <span class="sub-label">Regime Hídrico:</span>
+            <div class="segmented small" id="filter-regime">
+              <button data-regime="all" class="active">Todos</button>
+              <button data-regime="P">Permanente</button>
+              <button data-regime="I">Intermitente</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Curso e Direção do Fluxo -->
+        <section class="panel-section">
+          <h2 class="section-title">Curso e Direção dos Rios</h2>
+          <label class="toggle-row">
+            <input type="checkbox" id="chk-flow-particles" checked />
+            <span class="toggle-text">Fluxo animado (nascente → foz)</span>
+          </label>
+          <label class="toggle-row">
+            <input type="checkbox" id="chk-flow-arrows" checked />
+            <span class="toggle-text">Setas direcionais nos rios</span>
+          </label>
+          <label class="toggle-row">
+            <input type="checkbox" id="chk-river-labels" checked />
+            <span class="toggle-text">Nomes dos rios no mapa</span>
+          </label>
+          <div class="slider-row">
+            <label for="flow-speed">Velocidade do fluxo</label>
+            <input id="flow-speed" type="range" min="20" max="220" value="100" />
+          </div>
+        </section>
+
+        <!-- Camadas Cartográficas -->
+        <section class="panel-section">
+          <h2 class="section-title">Camadas Cartográficas</h2>
+          <label class="toggle-row">
+            <input type="checkbox" id="chk-satelite" />
+            <span class="swatch swatch-satelite"></span>
+            <span class="toggle-text">Visão de Satélite (Esri Imagery)</span>
+          </label>
+          <div id="satelite-opacity-wrap" class="slider-row hidden">
+            <label for="satelite-opacity">Opacidade do satélite</label>
+            <input id="satelite-opacity" type="range" min="25" max="100" value="88" />
+          </div>
+          <label class="toggle-row">
+            <input type="checkbox" id="chk-cidades" checked />
+            <span class="swatch swatch-city"></span>
+            <span class="toggle-text">Centros Urbanos (77 cidades)</span>
+          </label>
+          <label class="toggle-row">
+            <input type="checkbox" id="chk-pantanal" checked />
+            <span class="swatch swatch-pantanal"></span>
+            <span class="toggle-text">Pantanal / Áreas Alagadas</span>
+          </label>
+          <label class="toggle-row">
+            <input type="checkbox" id="chk-massas" checked />
+            <span class="swatch swatch-massa"></span>
+            <span class="toggle-text">Massas d'Água &amp; Reservatórios</span>
+          </label>
+          <label class="toggle-row">
+            <input type="checkbox" id="chk-bacias-borders" checked />
+            <span class="swatch swatch-bacia"></span>
+            <span class="toggle-text">Divisas das 15 Sub-bacias</span>
+          </label>
+          <label class="toggle-row">
+            <input type="checkbox" id="chk-hidrogeo" />
+            <span class="swatch swatch-hidrogeo"></span>
+            <span class="toggle-text">Aquíferos (Hidrogeologia CPRM)</span>
+          </label>
+        </section>
+
+        <div class="sidebar-footer">
+          <button id="btn-reset-filters" class="btn-secondary full-width">Restaurar filtros e enquadramento</button>
+          <p class="credits">
+            Fontes oficiais: <strong>SGB/CPRM (2024)</strong> Mapa Hidrogeológico de MS (1:1.000.000), <strong>IMASUL/SEMAC</strong> Base Hidrográfica SIRGAS 2000 &amp; <strong>Esri World Imagery</strong> (Satélite).
+          </p>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Selected Feature Inspector Card -->
+    <section id="inspector" class="inspector glass hidden" aria-label="Detalhes do elemento selecionado">
+      <div class="inspector-header">
+        <div>
+          <span id="insp-badge" class="badge">Rio Principal</span>
+          <h3 id="insp-title">—</h3>
+        </div>
+        <button id="btn-close-inspector" class="icon-btn small" aria-label="Fechar detalhes">✕</button>
+      </div>
+      <div id="insp-body" class="inspector-body"></div>
+      <div class="inspector-actions">
+        <button id="btn-insp-focus" class="btn-primary">Centralizar</button>
+        <button id="btn-insp-bacia" class="btn-secondary">Filtrar Sub-bacia</button>
+      </div>
+    </section>
+
+    <!-- Map Zoom & View Controls (Top-Right below header) -->
+    <div class="map-controls glass">
+      <button id="btn-zoom-in" class="ctrl-btn" title="Aproximar (+)" aria-label="Aproximar">+</button>
+      <button id="btn-zoom-out" class="ctrl-btn" title="Afastar (-)" aria-label="Afastar">−</button>
+      <button id="btn-reset-view" class="ctrl-btn" title="Enquadrar Mato Grosso do Sul" aria-label="Enquadrar estado">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 109-9 9.75 9.75 0 00-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+      </button>
+    </div>
+
+    <!-- Bottom-Right Collapsible Legend + Locator Inset -->
+    <aside id="legend-panel" class="legend-panel glass">
+      <button id="btn-toggle-legend" class="legend-header" aria-expanded="true">
+        <span>Legenda Cartográfica</span>
+        <svg id="legend-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+      <div id="legend-body" class="legend-body">
+        <div class="legend-group">
+          <div class="legend-group-title">Regiões Hidrográficas</div>
+          <div class="legend-item">
+            <span class="leg-line leg-paraguai-main"></span>
+            <span>Bacia do Paraguai (Oeste → Rio Paraguai)</span>
+          </div>
+          <div class="legend-item">
+            <span class="leg-line leg-parana-main"></span>
+            <span>Bacia do Paraná (Leste → Rio Paraná)</span>
+          </div>
+        </div>
+
+        <div class="legend-group">
+          <div class="legend-group-title">Hierarquia &amp; Direção</div>
+          <div class="legend-item">
+            <span class="leg-line leg-thick"></span>
+            <span>Rio Principal</span>
+          </div>
+          <div class="legend-item">
+            <span class="leg-line leg-med"></span>
+            <span>Afluente / Ribeirão</span>
+          </div>
+          <div class="legend-item">
+            <span class="leg-line leg-thin"></span>
+            <span>Córrego / Corixo / Vazante</span>
+          </div>
+          <div class="legend-item">
+            <span class="leg-arrow">▸ ▸</span>
+            <span>Sentido real do fluxo (nascente → foz)</span>
+          </div>
+        </div>
+
+        <div class="legend-group">
+          <div class="legend-group-title">Território &amp; Centros Urbanos</div>
+          <div class="legend-item">
+            <span class="leg-box leg-pantanal"></span>
+            <span>Pantanal / Áreas Alagadas</span>
+          </div>
+          <div class="legend-item">
+            <span class="leg-dot leg-capital"></span>
+            <span>Capital (Campo Grande)</span>
+          </div>
+          <div class="legend-item">
+            <span class="leg-dot leg-polo"></span>
+            <span>Polo Regional</span>
+          </div>
+          <div class="legend-item">
+            <span class="leg-dot leg-muni"></span>
+            <span>Sede Municipal</span>
+          </div>
+        </div>
+
+        <div id="legend-aquifers" class="legend-group hidden">
+          <div class="legend-group-title">Aquíferos (CPRM 2024)</div>
+          <div class="legend-item"><span class="leg-box" style="background:rgba(56,189,248,0.45)"></span><span>Guarani (Botucatu/Pirambóia)</span></div>
+          <div class="legend-item"><span class="leg-box" style="background:rgba(251,191,36,0.42)"></span><span>Bauru-Caiuá</span></div>
+          <div class="legend-item"><span class="leg-box" style="background:rgba(168,85,247,0.42)"></span><span>Serra Geral (Basaltos)</span></div>
+          <div class="legend-item"><span class="leg-box" style="background:rgba(52,211,153,0.42)"></span><span>Pantanal / Aluvionar</span></div>
+          <div class="legend-item"><span class="leg-box" style="background:rgba(148,163,184,0.38)"></span><span>Embasamento Fraturado</span></div>
+        </div>
+
+        <!-- South America / MS Locator Mini-Map -->
+        <div class="locator-wrap">
+          <canvas id="locator-canvas" width="160" height="110" aria-label="Localização de MS na América do Sul"></canvas>
+          <div class="locator-caption">Divisor: Paraguai (1) • Paraná (2)</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Bottom-Center Scale Bar, Compass & Coordinates -->
+    <div class="statusbar glass">
+      <div class="compass" title="Norte geográfico">
+        <span class="compass-n">N</span>
+        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2l3.5 10h-7z" fill="var(--accent-paraguai)"/><path d="M12 22l-3.5-10h7z" fill="var(--text-muted)"/></svg>
+      </div>
+      <div class="scale-wrap">
+        <div id="scale-bar" class="scale-bar"></div>
+        <span id="scale-label">200 km</span>
+      </div>
+      <div class="coords-wrap" id="coords-display">20.45°S, 54.62°W • SIRGAS 2000</div>
+    </div>
+
+    <!-- Loading Overlay -->
+    <div id="loading-overlay" class="loading-overlay">
+      <div class="loader-card glass">
+        <div class="spinner"></div>
+        <p id="loading-text">Carregando base hidrográfica oficial de Mato Grosso do Sul...</p>
+      </div>
+    </div>
+  </div>
+
+  <script src="audio.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
