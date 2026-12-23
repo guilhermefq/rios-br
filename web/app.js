@@ -29,6 +29,46 @@
     { label: "Sul", ufs: ["PR", "RS", "SC"] },
   ];
 
+  const STATE_CAPITALS = {
+    AC: "Rio Branco", AL: "Maceió", AP: "Macapá", AM: "Manaus", BA: "Salvador",
+    CE: "Fortaleza", DF: "Brasília", ES: "Vitória", GO: "Goiânia", MA: "São Luís",
+    MT: "Cuiabá", MS: "Campo Grande", MG: "Belo Horizonte", PA: "Belém", PB: "João Pessoa",
+    PR: "Curitiba", PE: "Recife", PI: "Teresina", RJ: "Rio de Janeiro", RN: "Natal",
+    RS: "Porto Alegre", RO: "Porto Velho", RR: "Boa Vista", SC: "Florianópolis",
+    SP: "São Paulo", SE: "Aracaju", TO: "Palmas",
+  };
+
+  // Up to 5 main regional urban centers (polos) per state
+  const STATE_POLOS = {
+    AC: ["Cruzeiro do Sul", "Sena Madureira", "Tarauacá", "Brasiléia", "Feijó"],
+    AL: ["Arapiraca", "Palmeira dos Índios", "Penedo", "União dos Palmares", "Delmiro Gouveia"],
+    AP: ["Santana", "Laranjal do Jari", "Oiapoque", "Mazagão", "Porto Grande"],
+    AM: ["Parintins", "Itacoatiara", "Tefé", "Manacapuru", "Tabatinga"],
+    BA: ["Feira de Santana", "Vitória da Conquista", "Ilhéus", "Juazeiro", "Barreiras"],
+    CE: ["Juazeiro do Norte", "Sobral", "Crato", "Iguatu", "Quixadá"],
+    DF: [],
+    ES: ["Vila Velha", "Cachoeiro de Itapemirim", "Linhares", "Colatina", "São Mateus"],
+    GO: ["Anápolis", "Rio Verde", "Catalão", "Itumbiara", "Jataí"],
+    MA: ["Imperatriz", "Caxias", "Balsas", "Bacabal", "Pinheiro"],
+    MT: ["Rondonópolis", "Sinop", "Cáceres", "Tangará da Serra", "Barra do Garças"],
+    MS: ["Dourados", "Três Lagoas", "Corumbá", "Ponta Porã", "Coxim"],
+    MG: ["Uberlândia", "Juiz de Fora", "Montes Claros", "Uberaba", "Governador Valadares"],
+    PA: ["Santarém", "Marabá", "Altamira", "Castanhal", "Parauapebas"],
+    PB: ["Campina Grande", "Patos", "Cajazeiras", "Sousa", "Guarabira"],
+    PR: ["Londrina", "Maringá", "Cascavel", "Foz do Iguaçu", "Ponta Grossa"],
+    PE: ["Caruaru", "Petrolina", "Olinda", "Garanhuns", "Serra Talhada"],
+    PI: ["Parnaíba", "Picos", "Floriano", "Piripiri", "Bom Jesus"],
+    RJ: ["Niterói", "Campos dos Goytacazes", "Petrópolis", "Volta Redonda", "Cabo Frio"],
+    RN: ["Mossoró", "Caicó", "Açu", "Pau dos Ferros", "Macau"],
+    RS: ["Caxias do Sul", "Pelotas", "Santa Maria", "Passo Fundo", "Uruguaiana"],
+    RO: ["Ji-Paraná", "Ariquemes", "Vilhena", "Cacoal", "Guajará-Mirim"],
+    RR: ["Rorainópolis", "Caracaraí", "Pacaraima", "Alto Alegre", "Mucajaí"],
+    SC: ["Joinville", "Blumenau", "Chapecó", "Criciúma", "Itajaí"],
+    SP: ["Campinas", "Santos", "Ribeirão Preto", "São José dos Campos", "Sorocaba"],
+    SE: ["Itabaiana", "Lagarto", "Estância", "Propriá", "Tobias Barreto"],
+    TO: ["Araguaína", "Gurupi", "Porto Nacional", "Paraíso do Tocantins", "Tocantinópolis"],
+  };
+
   // Distinct, high-contrast color accents for all 12 Brazilian Hydrographic Regions
   const REGION_COLOR_HEX = {
     "paraguai": { dark: "#e85d75", light: "#b8294b", particleDark: "#ffe4ea", labelDark: "#f598a8", labelLight: "#961e3c" },
@@ -553,6 +593,40 @@
     }
   }
 
+  function traceSubLine(targetCtx, line, cum, d0, d1, proj) {
+    if (d1 <= d0) return;
+    const { s, sLon, cx, cy, camLon, camLat } = proj;
+    const lastIdx = cum.length - 1;
+
+    // Binary search for segment containing d0
+    let lo = 0, hi = lastIdx;
+    while (lo < hi - 1) {
+      const mid = (lo + hi) >> 1;
+      if (cum[mid] <= d0) lo = mid;
+      else hi = mid;
+    }
+    let segLen = cum[hi] - cum[lo];
+    let t = segLen > 1e-9 ? (d0 - cum[lo]) / segLen : 0;
+    let lon = line[lo][0] + (line[hi][0] - line[lo][0]) * t;
+    let lat = line[lo][1] + (line[hi][1] - line[lo][1]) * t;
+    targetCtx.moveTo(cx + (lon - camLon) * sLon, cy - (lat - camLat) * s);
+
+    // Follow every actual river vertex up to d1
+    let idx = hi;
+    while (idx < lastIdx && cum[idx] < d1) {
+      targetCtx.lineTo(cx + (line[idx][0] - camLon) * sLon, cy - (line[idx][1] - camLat) * s);
+      idx++;
+    }
+
+    // Interpolate exact end point at d1
+    const prev = idx - 1;
+    segLen = cum[idx] - cum[prev];
+    t = segLen > 1e-9 ? Math.min(1, (d1 - cum[prev]) / segLen) : 1;
+    lon = line[prev][0] + (line[idx][0] - line[prev][0]) * t;
+    lat = line[prev][1] + (line[idx][1] - line[prev][1]) * t;
+    targetCtx.lineTo(cx + (lon - camLon) * sLon, cy - (lat - camLat) * s);
+  }
+
   function getPointAlongLine(line, cum, dist) {
     let lo = 0, hi = cum.length - 1;
     while (lo < hi - 1) {
@@ -873,16 +947,44 @@
 
     // 7. Sub-basin labels & State codes (in BR mode)
     if (state.data.estados && state.data.estados.length) {
-      sctx.font = `600 ${Math.round(9 + zoom * 1.1)}px "IBM Plex Sans", sans-serif`;
+      sctx.font = `700 ${Math.round(9.5 + zoom * 1.1)}px "IBM Plex Sans", sans-serif`;
       sctx.textAlign = "center";
       sctx.textBaseline = "middle";
-      sctx.fillStyle = T.baciaLabel;
       for (const est of state.data.estados) {
-        if (!est.bounds) continue;
-        const mlon = (est.bounds.minLon + est.bounds.maxLon) * 0.5;
-        const mlat = (est.bounds.minLat + est.bounds.maxLat) * 0.5;
-        const sx = cx + (mlon - camLon) * sLon;
-        const sy = cy - (mlat - camLat) * s;
+        if (!est._labelCenter) {
+          // Use largest ring so states with oceanic islands (e.g. ES, PE) center on the mainland
+          let mainRing = est.rings && est.rings[0];
+          let maxLen = 0;
+          for (const r of est.rings || []) {
+            if (r.length > maxLen) {
+              maxLen = r.length;
+              mainRing = r;
+            }
+          }
+          if (mainRing && mainRing.length) {
+            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+            for (const p of mainRing) {
+              if (p[0] < minX) minX = p[0];
+              if (p[0] > maxX) maxX = p[0];
+              if (p[1] < minY) minY = p[1];
+              if (p[1] > maxY) maxY = p[1];
+            }
+            est._labelCenter = [(minX + maxX) * 0.5, (minY + maxY) * 0.5];
+          } else if (est.bounds) {
+            est._labelCenter = [
+              (est.bounds.minLon + est.bounds.maxLon) * 0.5,
+              (est.bounds.minLat + est.bounds.maxLat) * 0.5,
+            ];
+          }
+        }
+        if (!est._labelCenter) continue;
+        const sx = cx + (est._labelCenter[0] - camLon) * sLon;
+        const sy = cy - (est._labelCenter[1] - camLat) * s;
+        if (sx < -20 || sx > state.width + 20 || sy < -20 || sy > state.height + 20) continue;
+        sctx.lineWidth = 2.8;
+        sctx.strokeStyle = T.labelHalo;
+        sctx.strokeText(est.sigla, sx, sy);
+        sctx.fillStyle = state.theme === "dark" ? "rgba(214, 232, 242, 0.74)" : "rgba(38, 56, 68, 0.72)";
         sctx.fillText(est.sigla, sx, sy);
       }
     } else if (state.filters.baciasBorders && zoom < 3.2) {
@@ -979,26 +1081,52 @@
           sctx.font = c.tier === "capital"
             ? (compactCapitals ? '600 10.5px "IBM Plex Sans", sans-serif' : '700 12px "IBM Plex Sans", sans-serif')
             : (c.tier === "polo" ? '600 10.5px "IBM Plex Sans", sans-serif' : '500 9.5px "IBM Plex Sans", sans-serif');
-          const lx = sx + r + 5;
-          const lw = sctx.measureText(c.nome).width + 8;
-          const lh = compactCapitals ? 14 : 13;
-          let collides = false;
-          if (c.tier !== "capital" || compactCapitals) {
+          const textW = sctx.measureText(c.nome).width;
+          const lw = textW + 6;
+          const lh = compactCapitals ? 12.5 : 13;
+
+          const boxCollides = (bx, by) => {
             for (let i = 0; i < cityLabelBoxes.length; i++) {
               const b = cityLabelBoxes[i];
-              if (lx < b[0] + b[2] && lx + lw > b[0] && Math.abs(sy - b[1]) < (lh + b[3]) * 0.5) {
-                collides = true;
+              if (bx < b[0] + b[2] && bx + lw > b[0] && Math.abs(by - b[1]) < (lh + b[3]) * 0.5) {
+                return true;
+              }
+            }
+            return false;
+          };
+
+          let lx = sx + r + 5;
+          let ly = sy;
+          let collides = false;
+
+          if (c.tier === "capital") {
+            // Never drop a capital label: try alternate offsets if default right position collides
+            const candidates = [
+              [sx + r + 5, sy],
+              [sx + r + 5, sy - 11],
+              [sx + r + 5, sy + 11],
+              [sx - r - 5 - textW, sy],
+              [sx - textW * 0.5, sy - r - 8],
+              [sx - textW * 0.5, sy + r + 9],
+            ];
+            for (const [cxTry, cyTry] of candidates) {
+              if (!boxCollides(cxTry, cyTry)) {
+                lx = cxTry;
+                ly = cyTry;
                 break;
               }
             }
+          } else {
+            collides = boxCollides(lx, ly);
           }
+
           if (!collides) {
-            cityLabelBoxes.push([lx, sy, lw, lh]);
+            cityLabelBoxes.push([lx, ly, lw, lh]);
             sctx.lineWidth = 3.2;
             sctx.strokeStyle = T.labelHalo;
-            sctx.strokeText(c.nome, lx, sy);
+            sctx.strokeText(c.nome, lx, ly);
             sctx.fillStyle = T.labelText;
-            sctx.fillText(c.nome, lx, sy);
+            sctx.fillText(c.nome, lx, ly);
           }
         }
       }
@@ -1110,17 +1238,30 @@
       drawHighlightItem(state.hovered);
     }
 
-    // Batched animated flow particles grouped by region (generalized at far zoom)
+    // Batched animated fluid current pulses strictly following river polylines (never leaves the riverbed)
     if (hasParticles) {
       const isBR = state.scope === "BR";
       const drawParticlesBatch = (visList, tierKind) => {
         if (!visList || !visList.length) return;
-        const baseSp = isBR ? 2.6 : (tierKind === "principal" ? 0.55 : 0.35);
+        const baseSp = isBR ? 2.5 : (tierKind === "principal" ? 0.56 : 0.36);
         const spacingDeg = baseSp / Math.max(1, zoom * 0.7);
-        const minSegDeg = isBR ? (zoom < 1.4 ? 1.0 : (zoom < 2.2 ? 0.45 : 0.14)) : (zoom < 1.3 ? 0.2 : 0.08);
-        const offset = (state.flowPhase * (isBR ? 1.0 : 0.38)) % spacingDeg;
-        const rad = isBR && zoom < 1.6 ? 1.45 : (tierKind === "principal" ? 1.9 : 1.35);
-        const diam = rad * 2;
+        const minSegDeg = isBR ? (zoom < 1.4 ? 1.0 : (zoom < 2.2 ? 0.45 : 0.14)) : (zoom < 1.3 ? 0.22 : 0.08);
+        // Calm, fluid downstream drift speed
+        const baseSpeed = isBR ? 0.22 : (tierKind === "principal" ? 0.085 : 0.068);
+        const offset = (state.flowPhase * baseSpeed) % spacingDeg;
+
+        const isFarBR = isBR && zoom < 1.6;
+        // Convert desired screen-pixel pulse length into geographic degrees along the actual polyline
+        const tailPx = isFarBR ? 8.5 : (tierKind === "principal" ? 13.0 : 8.0);
+        const headPx = isFarBR ? 3.2 : (tierKind === "principal" ? 4.5 : 2.8);
+        const tailDeg = tailPx / s;
+        const headDeg = headPx / s;
+
+        // Visible, luminous pulse strictly inside the river channel
+        const pulseWidth = isFarBR ? 1.85 : (tierKind === "principal" ? 2.4 : 1.65);
+        const dotRadius = isFarBR ? 1.65 : (tierKind === "principal" ? 2.15 : 1.45);
+        const baseAlpha = isFarBR ? 0.9 : 1.0;
+
         const byReg = new Map();
         for (let fi = 0; fi < visList.length; fi++) {
           const f = visList[fi];
@@ -1128,10 +1269,48 @@
           if (!byReg.has(rg)) byReg.set(rg, []);
           byReg.get(rg).push(f);
         }
+
         ctx.save();
-        ctx.globalAlpha = isBR && zoom < 1.6 ? 0.68 : 0.85;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
         for (const [reg, list] of byReg.entries()) {
-          ctx.fillStyle = getRegionStyle(reg, state.theme).particle;
+          const rStyle = getRegionStyle(reg, state.theme);
+          const col = rStyle.particle;
+          const headPts = [];
+
+          // 1) Soft upstream fluid tail along the exact riverbed
+          ctx.strokeStyle = col;
+          ctx.lineWidth = pulseWidth * 0.95;
+          ctx.globalAlpha = baseAlpha * 0.52;
+          ctx.beginPath();
+          let any = false;
+          for (let fi = 0; fi < list.length; fi++) {
+            const f = list[fi];
+            for (let li = 0; li < f.l.length; li++) {
+              const line = f.l[li];
+              const { cum, total } = f._meta[li];
+              if (total < minSegDeg) continue;
+              for (let dist = offset; dist < total; dist += spacingDeg) {
+                const d0 = Math.max(0, dist - tailDeg);
+                if (dist - d0 < 1e-6) continue;
+                traceSubLine(ctx, line, cum, d0, dist, proj);
+                const [lon, lat] = getPointAlongLine(line, cum, dist);
+                const sx = cx + (lon - camLon) * sLon;
+                const sy = cy - (lat - camLat) * s;
+                if (sx >= -10 && sx <= state.width + 10 && sy >= -10 && sy <= state.height + 10) {
+                  headPts.push(sx, sy);
+                }
+                any = true;
+              }
+            }
+          }
+          if (!any) continue;
+          ctx.stroke();
+
+          // 2) Bright downstream leading crest along the riverbed
+          ctx.strokeStyle = state.theme === "dark" ? "#ffffff" : col;
+          ctx.lineWidth = pulseWidth;
+          ctx.globalAlpha = baseAlpha * 0.96;
           ctx.beginPath();
           for (let fi = 0; fi < list.length; fi++) {
             const f = list[fi];
@@ -1140,15 +1319,26 @@
               const { cum, total } = f._meta[li];
               if (total < minSegDeg) continue;
               for (let dist = offset; dist < total; dist += spacingDeg) {
-                const [lon, lat] = getPointAlongLine(line, cum, dist);
-                const sx = cx + (lon - camLon) * sLon;
-                const sy = cy - (lat - camLat) * s;
-                if (sx < -6 || sx > state.width + 6 || sy < -6 || sy > state.height + 6) continue;
-                ctx.rect(sx - rad, sy - rad, diam, diam);
+                const d0 = Math.max(0, dist - headDeg);
+                if (dist - d0 < 1e-6) continue;
+                traceSubLine(ctx, line, cum, d0, dist, proj);
               }
             }
           }
-          ctx.fill();
+          ctx.stroke();
+
+          // 3) Crisp luminous droplet head at exact downstream tip
+          if (headPts.length) {
+            ctx.fillStyle = state.theme === "dark" ? "#ffffff" : rStyle.main;
+            ctx.globalAlpha = baseAlpha;
+            ctx.beginPath();
+            for (let i = 0; i < headPts.length; i += 2) {
+              const hx = headPts[i], hy = headPts[i + 1];
+              ctx.moveTo(hx + dotRadius, hy);
+              ctx.arc(hx, hy, dotRadius, 0, Math.PI * 2);
+            }
+            ctx.fill();
+          }
         }
         ctx.restore();
       };
@@ -2602,6 +2792,25 @@
       prepareWatercourses(principais);
       prepareWatercourses(afluentes);
       prepareWatercourses(corregos);
+
+      // Normalize city tiers per state: true state capital + up to 5 main regional polos
+      if (scope !== "BR" && Array.isArray(cidades) && cidades.length) {
+        const capNorm = normalizeStr(STATE_CAPITALS[scope] || "");
+        const poloList = (STATE_POLOS[scope] || []).slice(0, 5).map(normalizeStr);
+        const poloSet = new Set(poloList);
+        let poloCount = 0;
+        for (const c of cidades) {
+          const cn = normalizeStr(c.nome);
+          if (capNorm && cn === capNorm) {
+            c.tier = "capital";
+          } else if (poloSet.has(cn) && poloCount < 5) {
+            c.tier = "polo";
+            poloCount++;
+          } else {
+            c.tier = "municipio";
+          }
+        }
+      }
 
       state.data = {
         boundary,
