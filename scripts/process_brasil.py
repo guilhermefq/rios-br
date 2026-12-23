@@ -15,6 +15,7 @@ Usage:
 """
 
 import argparse
+import heapq
 import json
 import math
 import os
@@ -37,13 +38,36 @@ RAW_FILES = {
     "cursos": os.path.join(RAW_DIR, "geoft_bho_curso_dagua.gpkg"),
 }
 
-STATE_CAPITALS = {
-    "Rio Branco", "Maceió", "Macapá", "Manaus", "Salvador", "Fortaleza",
-    "Brasília", "Vitória", "Goiânia", "São Luís", "Cuiabá", "Campo Grande",
-    "Belo Horizonte", "Belém", "João Pessoa", "Curitiba", "Recife", "Teresina",
-    "Rio de Janeiro", "Natal", "Porto Alegre", "Porto Velho", "Boa Vista",
-    "Florianópolis", "São Paulo", "Aracaju", "Palmas",
+STATE_CAPITAL_GEOCODES = {
+    "1100205": "Porto Velho",
+    "1200401": "Rio Branco",
+    "1302603": "Manaus",
+    "1400100": "Boa Vista",
+    "1501402": "Belém",
+    "1600303": "Macapá",
+    "1721000": "Palmas",
+    "2111300": "São Luís",
+    "2211001": "Teresina",
+    "2304400": "Fortaleza",
+    "2408102": "Natal",
+    "2507507": "João Pessoa",
+    "2611606": "Recife",
+    "2704302": "Maceió",
+    "2800308": "Aracaju",
+    "2927408": "Salvador",
+    "3106200": "Belo Horizonte",
+    "3205309": "Vitória",
+    "3304557": "Rio de Janeiro",
+    "3550308": "São Paulo",
+    "4106902": "Curitiba",
+    "4205407": "Florianópolis",
+    "4314902": "Porto Alegre",
+    "5002704": "Campo Grande",
+    "5103403": "Cuiabá",
+    "5208707": "Goiânia",
+    "5300108": "Brasília",
 }
+STATE_CAPITALS = set(STATE_CAPITAL_GEOCODES.values())
 
 
 # ---------------------------------------------------------------------------
@@ -396,47 +420,185 @@ def cardinal_direction(dx, dy):
 
 
 def merge_directed_segments(segments, snap_tol=0.001):
-    """Merge directed polylines (upstream -> downstream) whose end connects to another's start."""
+    """Merge connected river segments (even if some raw GIS segments were digitized backwards)
+    into consistently oriented upstream -> downstream polylines using an undirected endpoint
+    graph, degree-2 chain contraction, and majority-length hydrological orientation."""
     if len(segments) <= 1:
         return segments
 
-    def key(pt):
-        return (round(pt[0] / snap_tol), round(pt[1] / snap_tol))
+    # 1. Cluster endpoints into graph nodes via spatial grid
+    inv = 1.0 / snap_tol
+    tol2 = (snap_tol * 1.6) ** 2
+    grid = defaultdict(list)
+    node_coords = []
 
-    starts = defaultdict(list)
-    for idx, seg in enumerate(segments):
-        starts[key(seg[0])].append(idx)
+    def get_node(pt):
+        x, y = pt[0], pt[1]
+        gx, gy = math.floor(x * inv), math.floor(y * inv)
+        best_id, best_d2 = -1, tol2
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for nid in grid.get((gx + dx, gy + dy), ()):
+                    nx, ny = node_coords[nid]
+                    d2 = (x - nx) ** 2 + (y - ny) ** 2
+                    if d2 < best_d2:
+                        best_d2 = d2
+                        best_id = nid
+        if best_id != -1:
+            return best_id
+        nid = len(node_coords)
+        node_coords.append((x, y))
+        grid[(gx, gy)].append(nid)
+        return nid
 
-    used = [False] * len(segments)
-    end_keys = {key(seg[-1]) for seg in segments}
-    order = [i for i, seg in enumerate(segments) if key(seg[0]) not in end_keys]
-    order.extend(i for i, seg in enumerate(segments) if key(seg[0]) in end_keys)
-
-    merged = []
-    for idx in order:
-        if used[idx]:
+    edges = []  # (u, v, pts, length_km)
+    adj = defaultdict(list)
+    for seg in segments:
+        if len(seg) < 2:
             continue
-        used[idx] = True
-        chain = list(segments[idx])
-        while True:
-            ek = key(chain[-1])
-            cands = starts.get(ek)
-            next_idx = None
-            if cands:
-                best_d = snap_tol * 1.8
-                for ci in cands:
-                    if used[ci]:
-                        continue
-                    d = math.hypot(chain[-1][0] - segments[ci][0][0], chain[-1][1] - segments[ci][0][1])
-                    if d <= best_d:
-                        best_d = d
-                        next_idx = ci
-            if next_idx is None:
+        u = get_node(seg[0])
+        v = get_node(seg[-1])
+        if u == v and len(seg) <= 2:
+            continue
+        lkm = line_length_km(seg, 0.96)
+        eid = len(edges)
+        edges.append((u, v, seg, lkm))
+        adj[u].append(eid)
+        if v != u:
+            adj[v].append(eid)
+
+    # 2. Contract degree-2 chains into maximal polylines while voting on original GIS direction
+    used = [False] * len(edges)
+    chains = []  # (start_node, end_node, pts, length_km, vote)
+
+    def walk_chain(start_node, first_eid):
+        used[first_eid] = True
+        u, v, seg, lkm = edges[first_eid]
+        if u == start_node:
+            pts = list(seg)
+            curr = v
+            vote = lkm
+        else:
+            pts = list(reversed(seg))
+            curr = u
+            vote = -lkm
+        total_km = lkm
+
+        prev_eid = first_eid
+        while curr != start_node and len(adj[curr]) == 2:
+            e0, e1 = adj[curr]
+            nxt = e1 if e0 == prev_eid else e0
+            if used[nxt]:
                 break
-            used[next_idx] = True
-            chain.extend(segments[next_idx][1:])
-        merged.append(chain)
-    return merged
+            used[nxt] = True
+            prev_eid = nxt
+            nu, nv, nseg, nlkm = edges[nxt]
+            if nu == curr:
+                pts.extend(nseg[1:])
+                curr = nv
+                vote += nlkm
+            else:
+                pts.extend(list(reversed(nseg))[1:])
+                curr = nu
+                vote -= nlkm
+            total_km += nlkm
+        return (start_node, curr, pts, total_km, vote)
+
+    for nid, eids in list(adj.items()):
+        if len(eids) != 2:
+            for eid in eids:
+                if not used[eid]:
+                    chains.append(walk_chain(nid, eid))
+    for eid in range(len(edges)):
+        if not used[eid]:
+            chains.append(walk_chain(edges[eid][0], eid))
+
+    if not chains:
+        return []
+
+    # 3. Orient each connected component of chains consistently (diameter + potential)
+    cadj = defaultdict(list)
+    for cid, (u, v, pts, lkm, vote) in enumerate(chains):
+        cadj[u].append((v, cid, lkm))
+        if v != u:
+            cadj[v].append((u, cid, lkm))
+
+    visited_nodes = set()
+    oriented = [None] * len(chains)
+
+    def dijkstra(src):
+        dist = {src: 0.0}
+        prev = {}
+        pq = [(0.0, src)]
+        while pq:
+            d, x = heapq.heappop(pq)
+            if d > dist[x]:
+                continue
+            for y, cid, w in cadj[x]:
+                nd = d + w
+                if nd < dist.get(y, float("inf")):
+                    dist[y] = nd
+                    prev[y] = (x, cid)
+                    heapq.heappush(pq, (nd, y))
+        return dist, prev
+
+    for start_n in list(cadj.keys()):
+        if start_n in visited_nodes:
+            continue
+        comp_nodes = set()
+        comp_cids = set()
+        stack = [start_n]
+        while stack:
+            x = stack.pop()
+            if x in comp_nodes:
+                continue
+            comp_nodes.add(x)
+            for y, cid, _ in cadj[x]:
+                comp_cids.add(cid)
+                if y not in comp_nodes:
+                    stack.append(y)
+        visited_nodes.update(comp_nodes)
+
+        if len(comp_cids) == 1:
+            cid = next(iter(comp_cids))
+            _, _, pts, _, vote = chains[cid]
+            oriented[cid] = pts if vote >= 0 else list(reversed(pts))
+            continue
+
+        d0, _ = dijkstra(start_n)
+        end_a = max(d0.keys(), key=lambda n: d0[n])
+        d_a, prev_a = dijkstra(end_a)
+        end_b = max(d_a.keys(), key=lambda n: d_a[n])
+
+        diam_vote = 0.0
+        cur = end_b
+        while cur != end_a and cur in prev_a:
+            p, cid = prev_a[cur]
+            cu, cv, _, _, cvote = chains[cid]
+            diam_vote += cvote if (cu == p and cv == cur) else -cvote
+            cur = p
+
+        if diam_vote < 0:
+            end_a, end_b = end_b, end_a
+            d_a, _ = dijkstra(end_a)
+        d_b, _ = dijkstra(end_b)
+
+        pot = {}
+        for n in comp_nodes:
+            da = d_a.get(n, 0.0)
+            db = d_b.get(n, 0.0)
+            pot[n] = da / (da + db) if (da + db) > 0 else 0.5
+
+        for cid in comp_cids:
+            u, v, pts, _, vote = chains[cid]
+            if u == v:
+                oriented[cid] = pts if vote >= 0 else list(reversed(pts))
+            elif abs(pot[v] - pot[u]) > 1e-6:
+                oriented[cid] = pts if pot[u] < pot[v] else list(reversed(pts))
+            else:
+                oriented[cid] = pts if vote >= 0 else list(reversed(pts))
+
+    return [p for p in oriented if p]
 
 
 def _sample_polyline(line, min_step):
@@ -702,20 +864,30 @@ def process_brasil_overview(ufs, regioes, out_dir, bc250_conn=None):
         for no, nome, (bx0, by0, bx1, by1), ring in reg_lookup:
             if bx0 <= lon <= bx1 and by0 <= lat <= by1 and point_in_ring(lon, lat, ring):
                 return no, nome
-        return 0, "Brasil"
+        # Fallback for coastal/island capitals slightly outside simplified polygon
+        best_d2 = float("inf")
+        best = (0, "Brasil")
+        for no, nome, _, ring in reg_lookup:
+            for px, py in ring:
+                d2 = (px - lon) ** 2 + (py - lat) ** 2
+                if d2 < best_d2:
+                    best_d2 = d2
+                    best = (no, nome)
+        return best
 
     # State capitals & major named rivers from BC250
     if bc250_conn is not None:
         print("  Extraindo capitais estaduais de BC250 (lml_cidade_p)...")
         capitals = []
         seen_cap = set()
-        for kind, pt, attrs in iter_gpkg(bc250_conn, "lml_cidade_p", "geom", select_cols=["nome"]):
+        for kind, pt, attrs in iter_gpkg(bc250_conn, "lml_cidade_p", "geom", select_cols=["nome", "geocodigo"]):
             if kind != "Point" or not pt:
                 continue
-            nome = (attrs.get("nome") or "").strip()
-            if nome not in STATE_CAPITALS or nome in seen_cap:
+            geo = str(attrs.get("geocodigo") or "").strip()
+            if geo not in STATE_CAPITAL_GEOCODES or geo in seen_cap:
                 continue
-            seen_cap.add(nome)
+            seen_cap.add(geo)
+            nome = STATE_CAPITAL_GEOCODES[geo]
             b_no, b_nome = lookup_br_regiao(pt[0], pt[1])
             capitals.append({
                 "nome": nome,
@@ -956,7 +1128,7 @@ def process_single_uf(sigla, ufs, regioes, out_dir, bc250_conn=None):
 
         # 3b. Cities from lml_cidade_p
         cidades = []
-        for kind, pt, attrs in iter_gpkg(bc250_conn, "lml_cidade_p", "geom", select_cols=["nome"], bbox=u["bbox"]):
+        for kind, pt, attrs in iter_gpkg(bc250_conn, "lml_cidade_p", "geom", select_cols=["nome", "geocodigo"], bbox=u["bbox"]):
             if kind != "Point" or not pt:
                 continue
             if not point_in_multipolygon(pt[0], pt[1], poly_lookup):
@@ -964,8 +1136,9 @@ def process_single_uf(sigla, ufs, regioes, out_dir, bc250_conn=None):
             nome = (attrs.get("nome") or "").strip()
             if not nome:
                 continue
+            geo = str(attrs.get("geocodigo") or "").strip()
             b_no, b_nome = lookup_regiao(pt[0], pt[1])
-            tier = "capital" if nome in STATE_CAPITALS else "municipio"
+            tier = "capital" if geo in STATE_CAPITAL_GEOCODES else "municipio"
             cidades.append({
                 "nome": nome,
                 "tier": tier,

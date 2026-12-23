@@ -1090,10 +1090,11 @@
 
     // 9. Urban Centers (Capital, Polos Regionais, Municípios)
     if (state.filters.cidades) {
-      sctx.textAlign = "left";
-      sctx.textBaseline = "middle";
-      const cityLabelBoxes = [];
       const compactCapitals = isBR && zoom < 1.9;
+      const visibleCities = [];
+      const capitalDotBoxes = [];
+
+      // Pass 1: draw markers first so labels render cleanly on top and avoid covering dots
       for (const c of state.data.cidades) {
         if (!cityMatchesFilter(c)) continue;
         const sx = cx + (c.lon - camLon) * sLon;
@@ -1119,58 +1120,103 @@
         sctx.strokeStyle = T.cityStroke;
         sctx.stroke();
 
-        const showName = c.tier === "capital" || (c.tier === "polo" && zoom >= 0.95) || (c.tier === "municipio" && zoom >= 2.3);
-        if (showName) {
-          sctx.font = c.tier === "capital"
-            ? (compactCapitals ? '600 10.5px "IBM Plex Sans", sans-serif' : '700 12px "IBM Plex Sans", sans-serif')
-            : (c.tier === "polo" ? '600 10.5px "IBM Plex Sans", sans-serif' : '500 9.5px "IBM Plex Sans", sans-serif');
-          const textW = sctx.measureText(c.nome).width;
-          const lw = textW + 6;
-          const lh = compactCapitals ? 12.5 : 13;
+        visibleCities.push({ c, sx, sy, r });
+        if (c.tier === "capital") {
+          const pad = r + 3;
+          capitalDotBoxes.push([sx - pad, sy, pad * 2, pad * 2]);
+        }
+      }
 
-          const boxCollides = (bx, by) => {
+      // Pass 2: draw labels (capitals prioritized, never dropped)
+      sctx.textAlign = "left";
+      sctx.textBaseline = "middle";
+      const cityLabelBoxes = [];
+
+      const overlapArea = (ax, ay, aw, ah, bx, by, bw, bh) => {
+        const ox = Math.min(ax + aw, bx + bw) - Math.max(ax, bx);
+        if (ox <= 0) return 0;
+        const oy = Math.min(ay + ah * 0.5, by + bh * 0.5) - Math.max(ay - ah * 0.5, by - bh * 0.5);
+        return oy > 0 ? ox * oy : 0;
+      };
+
+      const orderedCities = visibleCities.slice().sort((a, b) => {
+        const pa = a.c.tier === "capital" ? 0 : (a.c.tier === "polo" ? 1 : 2);
+        const pb = b.c.tier === "capital" ? 0 : (b.c.tier === "polo" ? 1 : 2);
+        if (pa !== pb) return pa - pb;
+        return a.sy - b.sy;
+      });
+
+      for (const item of orderedCities) {
+        const { c, sx, sy, r } = item;
+        const showName = c.tier === "capital" || (c.tier === "polo" && zoom >= 0.95) || (c.tier === "municipio" && zoom >= 2.3);
+        if (!showName) continue;
+
+        sctx.font = c.tier === "capital"
+          ? (compactCapitals ? '600 10.5px "IBM Plex Sans", sans-serif' : '700 12px "IBM Plex Sans", sans-serif')
+          : (c.tier === "polo" ? '600 10.5px "IBM Plex Sans", sans-serif' : '500 9.5px "IBM Plex Sans", sans-serif');
+        const textW = sctx.measureText(c.nome).width;
+        const lw = textW + 6;
+        const lh = compactCapitals ? 12.5 : 13;
+
+        let lx = sx + r + 5;
+        let ly = sy;
+        let collides = false;
+
+        if (c.tier === "capital") {
+          // Never drop a capital label: evaluate candidate offsets against labels, other dots, and viewport bounds
+          const candidates = [
+            [sx + r + 5, sy],
+            [sx + r + 5, sy - 9],
+            [sx + r + 5, sy + 9],
+            [sx - r - 5 - textW, sy],
+            [sx - r - 5 - textW, sy - 9],
+            [sx - r - 5 - textW, sy + 9],
+            [sx - textW * 0.5, sy - r - 8],
+            [sx - textW * 0.5, sy + r + 9],
+            [sx + r + 7, sy - 15],
+            [sx + r + 7, sy + 15],
+            [sx - r - 7 - textW, sy - 15],
+            [sx - r - 7 - textW, sy + 15],
+          ];
+          let bestScore = Infinity;
+          for (let ci = 0; ci < candidates.length; ci++) {
+            const [cxTry, cyTry] = candidates[ci];
+            let score = ci * 0.5;
+            if (cxTry < 4 || cxTry + textW > state.width - 4 || cyTry < 10 || cyTry > state.height - 10) {
+              score += 5000;
+            }
             for (let i = 0; i < cityLabelBoxes.length; i++) {
               const b = cityLabelBoxes[i];
-              if (bx < b[0] + b[2] && bx + lw > b[0] && Math.abs(by - b[1]) < (lh + b[3]) * 0.5) {
-                return true;
-              }
+              score += overlapArea(cxTry, cyTry, lw, lh, b[0], b[1], b[2], b[3]) * 10;
             }
-            return false;
-          };
-
-          let lx = sx + r + 5;
-          let ly = sy;
-          let collides = false;
-
-          if (c.tier === "capital") {
-            // Never drop a capital label: try alternate offsets if default right position collides
-            const candidates = [
-              [sx + r + 5, sy],
-              [sx + r + 5, sy - 11],
-              [sx + r + 5, sy + 11],
-              [sx - r - 5 - textW, sy],
-              [sx - textW * 0.5, sy - r - 8],
-              [sx - textW * 0.5, sy + r + 9],
-            ];
-            for (const [cxTry, cyTry] of candidates) {
-              if (!boxCollides(cxTry, cyTry)) {
-                lx = cxTry;
-                ly = cyTry;
-                break;
-              }
+            for (let i = 0; i < capitalDotBoxes.length; i++) {
+              const d = capitalDotBoxes[i];
+              score += overlapArea(cxTry, cyTry, lw, lh, d[0], d[1], d[2], d[3]) * 4;
             }
-          } else {
-            collides = boxCollides(lx, ly);
+            if (score < bestScore) {
+              bestScore = score;
+              lx = cxTry;
+              ly = cyTry;
+              if (score === ci * 0.5) break;
+            }
           }
+        } else {
+          for (let i = 0; i < cityLabelBoxes.length; i++) {
+            const b = cityLabelBoxes[i];
+            if (overlapArea(lx, ly, lw, lh, b[0], b[1], b[2], b[3]) > 0) {
+              collides = true;
+              break;
+            }
+          }
+        }
 
-          if (!collides) {
-            cityLabelBoxes.push([lx, ly, lw, lh]);
-            sctx.lineWidth = 3.2;
-            sctx.strokeStyle = T.labelHalo;
-            sctx.strokeText(c.nome, lx, ly);
-            sctx.fillStyle = T.labelText;
-            sctx.fillText(c.nome, lx, ly);
-          }
+        if (!collides) {
+          cityLabelBoxes.push([lx, ly, lw, lh]);
+          sctx.lineWidth = 3.2;
+          sctx.strokeStyle = T.labelHalo;
+          sctx.strokeText(c.nome, lx, ly);
+          sctx.fillStyle = T.labelText;
+          sctx.fillText(c.nome, lx, ly);
         }
       }
     }
