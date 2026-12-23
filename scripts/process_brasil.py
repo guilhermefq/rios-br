@@ -1027,24 +1027,226 @@ def process_single_uf(sigla, ufs, regioes, out_dir, bc250_conn=None):
     })
 
 
+def _format_subbasin_name(river_name, code):
+    if not river_name:
+        return f"Sub-bacia {code}"
+    nm = river_name.strip()
+    low = nm.lower()
+    for prefix in ("rio ", "riozinho ", "ribeirão ", "ribeirao ", "igarapé ", "igarape ", "arroio ", "córrego ", "corrego ", "riacho ", "lajeado "):
+        if low.startswith(prefix):
+            rest = nm[len(prefix):].strip()
+            rest_low = rest.lower()
+            # Keep "Rio de Contas", "Rio das Velhas", "Rio do Peixe" etc. intact
+            if prefix == "rio " and rest_low.startswith(("de ", "do ", "da ", "dos ", "das ")):
+                return nm
+            return rest or nm
+    return nm
+
+
+def load_otto3_subbasins():
+    path = RAW_FILES["otto3"]
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"Arquivo não encontrado: {path}")
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    ottos = []
+    for kind, rings, attrs in iter_gpkg(conn, "geoft_bho_ach_otto_nivel_03", "wts_gm"):
+        if kind != "Polygon" or not rings:
+            continue
+        code = str(attrs.get("wts_cd_pfafstetterbasin") or "").strip()
+        if not code:
+            continue
+        area = round(float(attrs.get("wts_gm_area") or 0))
+        simp_rings = []
+        for r in rings:
+            if ring_area_deg2(r) > 0.0005:
+                sr = dp_simplify(r, 0.015)
+                if len(sr) >= 4:
+                    simp_rings.append((rings_bbox([sr]), sr))
+        if not simp_rings:
+            continue
+        ottos.append({
+            "code": code,
+            "no": int(code) if code.isdigit() else code,
+            "area_km2": area,
+            "rings_bb": simp_rings,
+            "bbox": rings_bbox([r for _, r in simp_rings]),
+        })
+    conn.close()
+    return ottos
+
+
+def enrich_ufs_with_otto3(ufs, regioes, target_ufs):
+    """Enrich existing web/data/uf/<sigla>/ datasets with ANA Otto level-3 sub-basins."""
+    print("\n=== Carregando sub-bacias Otto nível 3 (ANA/BHO) ===")
+    ottos = load_otto3_subbasins()
+    print(f"  {len(ottos)} sub-bacias Otto-3 carregadas.")
+
+    # Pre-build simplified lookup for the 12 Hydrographic Regions
+    reg_lookup = []
+    for reg in regioes:
+        simp = []
+        for r in reg["raw_rings"]:
+            if ring_area_deg2(r) > 0.01:
+                sr = dp_simplify(r, 0.025)
+                if len(sr) >= 4:
+                    simp.append((rings_bbox([sr]), sr))
+        if simp:
+            reg_lookup.append((reg["no"], reg["nome"], rings_bbox([r for _, r in simp]), simp))
+
+    def lookup_rh(lon, lat, fallback_nome):
+        for _, nome, (bx0, by0, bx1, by1), rbb in reg_lookup:
+            if bx0 <= lon <= bx1 and by0 <= lat <= by1 and point_in_multipolygon(lon, lat, rbb):
+                return nome
+        return fallback_nome
+
+    for sigla in target_ufs:
+        uf_dir = os.path.join(WEB_DATA, "uf", sigla.lower())
+        if not os.path.isdir(uf_dir):
+            continue
+        u = ufs[sigla]
+        u_bbox = u["bbox"]
+
+        # Filter candidate Otto-3 polygons intersecting UF bbox
+        cand_ottos = [o for o in ottos if bbox_intersects(o["bbox"], u_bbox)]
+
+        def find_otto(lon, lat):
+            for o in cand_ottos:
+                bx0, by0, bx1, by1 = o["bbox"]
+                if bx0 <= lon <= bx1 and by0 <= lat <= by1 and point_in_multipolygon(lon, lat, o["rings_bb"]):
+                    return o
+            return None
+
+        # Load existing watercourses & cities
+        tier_files = ["rios_principais.json", "afluentes.json", "corregos.json"]
+        tier_data = {}
+        for fn in tier_files:
+            p = os.path.join(uf_dir, fn)
+            tier_data[fn] = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else []
+        cid_path = os.path.join(uf_dir, "cidades.json")
+        cidades = json.load(open(cid_path, encoding="utf-8")) if os.path.exists(cid_path) else []
+
+        # Pass 1: assign each feature & city to an Otto-3 sub-basin
+        matched = {}
+        feat_otto = {}
+        for fn in tier_files:
+            for idx, f_item in enumerate(tier_data[fn]):
+                lines = f_item.get("l") or []
+                if not lines:
+                    continue
+                longest = max(lines, key=len)
+                mid = longest[len(longest) // 2]
+                o = find_otto(mid[0], mid[1]) or find_otto(longest[0][0], longest[0][1]) or find_otto(longest[-1][0], longest[-1][1])
+                if o is not None:
+                    feat_otto[(fn, idx)] = o["code"]
+                    entry = matched.setdefault(o["code"], {"otto": o, "rivers": [], "pts": [], "rgs": defaultdict(int)})
+                    if fn in ("rios_principais.json", "afluentes.json"):
+                        entry["rivers"].append((f_item.get("km", 0), f_item.get("n", "")))
+                    entry["pts"].append(mid)
+                    if f_item.get("rg"):
+                        entry["rgs"][f_item["rg"]] += 1
+
+        cid_otto = {}
+        for idx, c in enumerate(cidades):
+            o = find_otto(c["lon"], c["lat"])
+            if o is not None:
+                cid_otto[idx] = o["code"]
+                entry = matched.setdefault(o["code"], {"otto": o, "rivers": [], "pts": [], "rgs": defaultdict(int)})
+                entry["pts"].append((c["lon"], c["lat"]))
+                if c.get("regiao"):
+                    entry["rgs"][c["regiao"]] += 1
+
+        if not matched:
+            print(f"  [aviso] {sigla}: nenhuma sub-bacia Otto-3 associada, mantendo bacias atuais.")
+            continue
+
+        # Build bacias.json entries with UF-interior centers & named after main river
+        bacias_out = []
+        code_to_info = {}
+        for code, info in matched.items():
+            o = info["otto"]
+            pts = info["pts"]
+            cx = sum(p[0] for p in pts) / len(pts)
+            cy = sum(p[1] for p in pts) / len(pts)
+            fallback_rg = max(info["rgs"].items(), key=lambda kv: kv[1])[0] if info["rgs"] else u["nome"]
+            rg_nome = lookup_rh(cx, cy, fallback_rg)
+            top_river = max(info["rivers"], key=lambda r: r[0])[1] if info["rivers"] else ""
+            b_nome = _format_subbasin_name(top_river, code)
+
+            rings_out = [
+                round_ring(sr, 3)
+                for rbb, sr in o["rings_bb"]
+                if bbox_intersects(rbb, u_bbox)
+            ]
+            if not rings_out:
+                rings_out = [round_ring(sr, 3) for _, sr in o["rings_bb"]]
+
+            b_entry = {
+                "no": o["no"],
+                "nome": b_nome,
+                "regiao": rg_nome,
+                "area_km2": o["area_km2"],
+                "center": [round(cx, 4), round(cy, 4)],
+                "rings": rings_out,
+            }
+            bacias_out.append(b_entry)
+            code_to_info[code] = b_entry
+
+        bacias_out.sort(key=lambda b: (b["regiao"], b["nome"], str(b["no"])))
+
+        def nearest_bacia(lon, lat):
+            return min(bacias_out, key=lambda b: (b["center"][0] - lon) ** 2 + (b["center"][1] - lat) ** 2)
+
+        # Pass 2: update watercourses & cities with Otto-3 sub-basin metadata
+        for fn in tier_files:
+            arr = tier_data[fn]
+            for idx, f_item in enumerate(arr):
+                code = feat_otto.get((fn, idx))
+                if code and code in code_to_info:
+                    b_info = code_to_info[code]
+                else:
+                    lines = f_item.get("l") or []
+                    pt = lines[0][0] if lines else (u_bbox[0], u_bbox[1])
+                    b_info = nearest_bacia(pt[0], pt[1])
+                f_item["bn"] = b_info["no"]
+                f_item["b"] = b_info["nome"]
+                f_item["rg"] = b_info["regiao"]
+            save_json(uf_dir, fn, arr)
+
+        for idx, c in enumerate(cidades):
+            code = cid_otto.get(idx)
+            b_info = code_to_info[code] if (code and code in code_to_info) else nearest_bacia(c["lon"], c["lat"])
+            c["bacia_no"] = b_info["no"]
+            c["bacia"] = b_info["nome"]
+            c["regiao"] = b_info["regiao"]
+        save_json(uf_dir, "cidades.json", cidades)
+        save_json(uf_dir, "bacias.json", bacias_out)
+        print(f"  [ok] {sigla} ({u['nome']}): {len(bacias_out)} sub-bacias Otto-3")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Processa bases GIS oficiais do Brasil para web/data/.")
     parser.add_argument("--inspect", action="store_true", help="Inspeciona os arquivos já baixados em raw_data/")
     parser.add_argument("--brasil", action="store_true", help="Gera visão geral do Brasil em web/data/br/")
     parser.add_argument("--uf", nargs="+", help="Sigla(s) de UF para processar (ex: SP MG PR)")
     parser.add_argument("--all-ufs", action="store_true", help="Processa todas as 27 UFs em web/data/uf/<sigla>/")
+    parser.add_argument("--enrich-otto3", action="store_true", help="Enriquece web/data/uf/<sigla>/ com sub-bacias Otto nível 3 (ANA/BHO)")
     args = parser.parse_args()
 
     if args.inspect:
         cmd_inspect()
         return
 
-    if not (args.brasil or args.uf or args.all_ufs):
+    if not (args.brasil or args.uf or args.all_ufs or args.enrich_otto3):
         parser.print_help()
         return
 
     ufs = load_ufs()
     regioes = load_regioes_hidrograficas()
+
+    if args.enrich_otto3 and not (args.brasil or args.all_ufs):
+        target_ufs = [s.upper() for s in args.uf] if args.uf else sorted(ufs.keys())
+        enrich_ufs_with_otto3(ufs, regioes, target_ufs)
+        return
 
     bc250_gpkg = ensure_bc250_gpkg()
     bc250_conn = sqlite3.connect(f"file:{bc250_gpkg}?mode=ro", uri=True) if bc250_gpkg else None
@@ -1059,6 +1261,9 @@ def main():
                 print(f"[erro] UF desconhecida: {sigla} (disponíveis: {', '.join(sorted(ufs.keys()))})")
                 continue
             process_single_uf(sigla, ufs, regioes, os.path.join(WEB_DATA, "uf", sigla.lower()), bc250_conn=bc250_conn)
+
+        if args.enrich_otto3 and target_ufs:
+            enrich_ufs_with_otto3(ufs, regioes, target_ufs)
     finally:
         if bc250_conn is not None:
             bc250_conn.close()

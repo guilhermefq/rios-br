@@ -719,7 +719,24 @@
       }
     }
 
-    // 3. Sub-basins / Hydrographic Regions
+    // 3. Sub-basins / Hydrographic Regions (clipped to state boundary in UF mode)
+    const clipToBoundary = !!(state.data.boundary && (!state.data.estados || !state.data.estados.length));
+    if (clipToBoundary) {
+      sctx.save();
+      sctx.beginPath();
+      const bRings = state.data.boundary.rings;
+      for (let ri = 0; ri < bRings.length; ri++) {
+        const ring = bRings[ri];
+        for (let i = 0; i < ring.length; i++) {
+          const x = cx + (ring[i][0] - camLon) * sLon;
+          const y = cy - (ring[i][1] - camLat) * s;
+          if (i === 0) sctx.moveTo(x, y);
+          else sctx.lineTo(x, y);
+        }
+        sctx.closePath();
+      }
+      sctx.clip();
+    }
     for (const b of state.data.bacias) {
       const isRegMatch = state.filters.regiao === "all" || b.regiao === state.filters.regiao;
       const isBaciaMatch = state.filters.baciaNo === "all" || String(b.no) === String(state.filters.baciaNo);
@@ -731,6 +748,9 @@
         : null;
       const lw = active && state.filters.baciaNo !== "all" ? 2.2 : 1;
       drawRings(sctx, b.rings, proj, fill, stroke, lw, active && state.filters.baciaNo !== "all" ? null : [4, 4]);
+    }
+    if (clipToBoundary) {
+      sctx.restore();
     }
 
     // 4. Pantanal / Flooded Areas
