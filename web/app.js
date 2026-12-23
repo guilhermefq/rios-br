@@ -1376,7 +1376,15 @@
       btnClearBacia.classList.toggle("hidden", no === "all");
       if (no !== "all") {
         const b = state.data.bacias.find((x) => String(x.no) === String(no));
-        if (b) flyTo(b.center[0], b.center[1], 2.2);
+        if (b) {
+          if (state.filters.regiao !== "all" && state.filters.regiao !== b.regiao) {
+            state.filters.regiao = "all";
+            document.querySelectorAll("#filter-regiao button").forEach((btn) =>
+              btn.classList.toggle("active", btn.dataset.regiao === "all")
+            );
+          }
+          flyTo(b.center[0], b.center[1], 2.2);
+        }
       }
       updateStats();
       invalidateStatic();
@@ -1478,6 +1486,63 @@
       resetView();
     });
 
+    // Ensure a searched item is not hidden by any active filter
+    const ensureItemVisible = (match) => {
+      let changed = false;
+      const itemRegiao = match.type === "city" ? match.item.regiao : match.item.rg;
+      const itemBaciaNo = match.type === "city" ? match.item.bacia_no : match.item.bn;
+
+      if (state.filters.regiao !== "all" && state.filters.regiao !== itemRegiao) {
+        state.filters.regiao = "all";
+        document.querySelectorAll("#filter-regiao button").forEach((b) =>
+          b.classList.toggle("active", b.dataset.regiao === "all")
+        );
+        changed = true;
+      }
+
+      if (state.filters.baciaNo !== "all" && String(state.filters.baciaNo) !== String(itemBaciaNo)) {
+        state.filters.baciaNo = "all";
+        selBacia.value = "all";
+        btnClearBacia.classList.add("hidden");
+        changed = true;
+      }
+
+      if (match.type === "city") {
+        if (!state.filters.cidades) {
+          state.filters.cidades = true;
+          document.getElementById("chk-cidades").checked = true;
+          changed = true;
+        }
+      } else if (match.type === "water") {
+        const f = match.item;
+        if (state.filters.regime !== "all" && state.filters.regime !== f.r) {
+          state.filters.regime = "all";
+          document.querySelectorAll("#filter-regime button").forEach((b) =>
+            b.classList.toggle("active", b.dataset.regime === "all")
+          );
+          changed = true;
+        }
+        if (f.t === "principal" && !state.filters.principais) {
+          state.filters.principais = true;
+          document.getElementById("chk-principais").checked = true;
+          changed = true;
+        } else if ((f.t === "afluente" || f.t === "ribeirao") && !state.filters.afluentes) {
+          state.filters.afluentes = true;
+          document.getElementById("chk-afluentes").checked = true;
+          changed = true;
+        } else if (f.t === "corrego" && !state.filters.corregos) {
+          state.filters.corregos = true;
+          document.getElementById("chk-corregos").checked = true;
+          changed = true;
+        }
+      }
+
+      if (changed) {
+        updateStats();
+        invalidateStatic();
+      }
+    };
+
     // Search autocomplete
     const searchInput = document.getElementById("search-input");
     const searchResults = document.getElementById("search-results");
@@ -1489,6 +1554,10 @@
         return;
       }
       const matches = [];
+      for (const b of state.data.bacias) {
+        const n = b.nome.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        if (n.includes(q)) matches.push({ type: "bacia", item: b, label: `Sub-bacia ${b.nome}`, meta: `UPG ${b.no} • Bacia do ${b.regiao}` });
+      }
       for (const c of state.data.cidades) {
         const n = c.nome.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
         if (n.includes(q)) matches.push({ type: "city", item: c, label: c.nome, meta: `Cidade • ${c.bacia}` });
@@ -1512,8 +1581,14 @@
             const m = matches[Number(el.dataset.idx)];
             searchResults.classList.add("hidden");
             searchInput.value = m.label;
-            openInspector(m);
-            focusSelected();
+            if (m.type === "bacia") {
+              openInspector(null);
+              selectBaciaByNo(m.item.no);
+            } else {
+              ensureItemVisible(m);
+              openInspector(m);
+              focusSelected();
+            }
           });
         });
       }
