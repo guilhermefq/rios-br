@@ -21,10 +21,18 @@
     SE: "Sergipe", TO: "Tocantins",
   };
 
+  const TERRITORY_GROUPS = [
+    { label: "Centro-Oeste", ufs: ["DF", "GO", "MT", "MS"] },
+    { label: "Norte", ufs: ["AC", "AP", "AM", "PA", "RO", "RR", "TO"] },
+    { label: "Nordeste", ufs: ["AL", "BA", "CE", "MA", "PB", "PE", "PI", "RN", "SE"] },
+    { label: "Sudeste", ufs: ["ES", "MG", "RJ", "SP"] },
+    { label: "Sul", ufs: ["PR", "RS", "SC"] },
+  ];
+
   // Distinct, high-contrast color accents for all 12 Brazilian Hydrographic Regions
   const REGION_COLOR_HEX = {
-    "paraguai": { dark: "#f43f8e", light: "#c81e6b", particleDark: "#ffe4f1", labelDark: "#fda4cf", labelLight: "#9d174d" },
-    "paraná": { dark: "#38bdf8", light: "#1d4ed8", particleDark: "#e0f7ff", labelDark: "#93dcff", labelLight: "#1e40af" },
+    "paraguai": { dark: "#e85d75", light: "#b8294b", particleDark: "#ffe4ea", labelDark: "#f598a8", labelLight: "#961e3c" },
+    "paraná": { dark: "#38bdf8", light: "#155e95", particleDark: "#e0f7ff", labelDark: "#8fd8fa", labelLight: "#124c78" },
     "amazônica": { dark: "#34d399", light: "#047857", particleDark: "#d1fae5", labelDark: "#6ee7b7", labelLight: "#065f46" },
     "tocantins-araguaia": { dark: "#fbbf24", light: "#b45309", particleDark: "#fef3c7", labelDark: "#fde68a", labelLight: "#92400e" },
     "são francisco": { dark: "#fb923c", light: "#c2410c", particleDark: "#ffedd5", labelDark: "#fdba74", labelLight: "#9a3412" },
@@ -84,70 +92,70 @@
 
   const THEMES = {
     dark: {
-      bg: "#07111c",
-      grid: "rgba(148, 197, 255, 0.05)",
-      msFill: "#0c1b2a",
-      msBorder: "rgba(186, 224, 255, 0.42)",
-      baciaParaguaiFill: "rgba(244, 63, 142, 0.055)",
+      bg: "#0a1318",
+      grid: "rgba(164, 198, 214, 0.055)",
+      msFill: "#12222b",
+      msBorder: "rgba(176, 214, 232, 0.42)",
+      baciaParaguaiFill: "rgba(232, 93, 117, 0.055)",
       baciaParanaFill: "rgba(56, 189, 248, 0.055)",
-      baciaBorder: "rgba(148, 197, 255, 0.22)",
-      baciaLabel: "rgba(195, 222, 248, 0.46)",
-      pantanalFill: "rgba(74, 222, 128, 0.22)",
+      baciaBorder: "rgba(164, 198, 214, 0.22)",
+      baciaLabel: "rgba(190, 216, 228, 0.46)",
+      pantanalFill: "rgba(74, 222, 128, 0.20)",
       pantanalStroke: "rgba(74, 222, 128, 0.34)",
-      massaFill: "rgba(56, 189, 248, 0.45)",
+      massaFill: "rgba(56, 189, 248, 0.42)",
       massaStroke: "rgba(125, 211, 252, 0.65)",
-      paraguaiMain: "#f43f8e",
-      paraguaiAfl: "rgba(244, 114, 182, 0.78)",
-      paraguaiCor: "rgba(244, 114, 182, 0.38)",
-      paraguaiGlow: "rgba(244, 63, 142, 0.45)",
-      paraguaiParticle: "#ffe4f1",
+      paraguaiMain: "#e85d75",
+      paraguaiAfl: "rgba(232, 116, 138, 0.78)",
+      paraguaiCor: "rgba(232, 116, 138, 0.38)",
+      paraguaiGlow: "rgba(232, 93, 117, 0.40)",
+      paraguaiParticle: "#ffe4ea",
       paranaMain: "#38bdf8",
-      paranaAfl: "rgba(96, 165, 250, 0.80)",
+      paranaAfl: "rgba(96, 175, 248, 0.80)",
       paranaCor: "rgba(125, 211, 252, 0.38)",
-      paranaGlow: "rgba(56, 189, 248, 0.48)",
+      paranaGlow: "rgba(56, 189, 248, 0.44)",
       paranaParticle: "#e0f7ff",
-      highlight: "#fde047",
-      cityCapital: "#fbbf24",
-      cityPolo: "#fbbf24",
-      cityMuni: "#cbd5e1",
-      cityStroke: "#07111c",
-      labelText: "#f1f5f9",
-      labelHalo: "rgba(7, 17, 28, 0.88)",
-      riverLabelParaguai: "#fda4cf",
-      riverLabelParana: "#93dcff",
+      highlight: "#f5b942",
+      cityCapital: "#f5b942",
+      cityPolo: "#f5b942",
+      cityMuni: "#c2d4de",
+      cityStroke: "#0a1318",
+      labelText: "#ebf2f5",
+      labelHalo: "rgba(10, 19, 24, 0.90)",
+      riverLabelParaguai: "#f598a8",
+      riverLabelParana: "#8fd8fa",
     },
     light: {
-      bg: "#eef3f7",
-      grid: "rgba(15, 23, 42, 0.055)",
+      bg: "#e9eef0",
+      grid: "rgba(19, 34, 43, 0.055)",
       msFill: "#ffffff",
-      msBorder: "rgba(51, 65, 85, 0.55)",
-      baciaParaguaiFill: "rgba(200, 30, 107, 0.035)",
-      baciaParanaFill: "rgba(29, 78, 216, 0.035)",
-      baciaBorder: "rgba(71, 85, 105, 0.28)",
-      baciaLabel: "rgba(51, 65, 85, 0.5)",
-      pantanalFill: "rgba(132, 204, 22, 0.32)",
-      pantanalStroke: "rgba(101, 163, 13, 0.42)",
-      massaFill: "rgba(29, 78, 216, 0.38)",
-      massaStroke: "rgba(29, 78, 216, 0.65)",
-      paraguaiMain: "#c81e6b",
-      paraguaiAfl: "rgba(190, 24, 93, 0.72)",
-      paraguaiCor: "rgba(190, 24, 93, 0.35)",
-      paraguaiGlow: "rgba(200, 30, 107, 0.22)",
+      msBorder: "rgba(57, 79, 92, 0.52)",
+      baciaParaguaiFill: "rgba(184, 41, 75, 0.035)",
+      baciaParanaFill: "rgba(21, 94, 149, 0.035)",
+      baciaBorder: "rgba(71, 93, 107, 0.28)",
+      baciaLabel: "rgba(57, 79, 92, 0.52)",
+      pantanalFill: "rgba(101, 163, 13, 0.26)",
+      pantanalStroke: "rgba(77, 124, 15, 0.42)",
+      massaFill: "rgba(21, 94, 149, 0.36)",
+      massaStroke: "rgba(21, 94, 149, 0.62)",
+      paraguaiMain: "#b8294b",
+      paraguaiAfl: "rgba(184, 41, 75, 0.72)",
+      paraguaiCor: "rgba(184, 41, 75, 0.35)",
+      paraguaiGlow: "rgba(184, 41, 75, 0.20)",
       paraguaiParticle: "#ffffff",
-      paranaMain: "#1d4ed8",
-      paranaAfl: "rgba(37, 99, 235, 0.72)",
-      paranaCor: "rgba(37, 99, 235, 0.35)",
-      paranaGlow: "rgba(29, 78, 216, 0.22)",
+      paranaMain: "#155e95",
+      paranaAfl: "rgba(21, 94, 149, 0.72)",
+      paranaCor: "rgba(21, 94, 149, 0.35)",
+      paranaGlow: "rgba(21, 94, 149, 0.20)",
       paranaParticle: "#ffffff",
-      highlight: "#f59e0b",
-      cityCapital: "#d97706",
+      highlight: "#d97706",
+      cityCapital: "#c97a10",
       cityPolo: "#b45309",
-      cityMuni: "#475569",
+      cityMuni: "#4b6270",
       cityStroke: "#ffffff",
-      labelText: "#0f172a",
+      labelText: "#13222b",
       labelHalo: "rgba(255, 255, 255, 0.92)",
-      riverLabelParaguai: "#9d174d",
-      riverLabelParana: "#1e40af",
+      riverLabelParaguai: "#961e3c",
+      riverLabelParana: "#124c78",
     },
   };
 
@@ -395,11 +403,23 @@
   // -------------------------------------------------------------------------
   // Data preprocessing in browser (bboxes & cumulative distances for flow)
   // -------------------------------------------------------------------------
+  const ICONIC_RIVERS = new Set([
+    "Rio Amazonas", "Rio Solimões", "Rio Negro", "Rio Madeira", "Rio Purus",
+    "Rio Juruá", "Rio Tapajós", "Rio Xingu", "Rio Tocantins", "Rio Araguaia",
+    "Rio São Francisco", "Rio Parnaíba", "Rio Paraná", "Rio Paraguai", "Rio Uruguai",
+    "Rio Grande", "Rio Tietê", "Rio Paranapanema", "Rio Iguaçu", "Rio Doce",
+    "Rio Paraíba do Sul", "Rio Jaguaribe", "Rio Jequitinhonha", "Rio Cuiabá",
+    "Rio Taquari", "Rio Miranda", "Rio Pardo", "Rio Ivinhema", "Rio Guaporé",
+    "Rio Branco", "Rio Japurá", "Rio Teles Pires", "Rio São Manuel ou Teles Pires",
+    "Rio das Mortes", "Rio Ivaí", "Rio Itapecuru", "Rio Iriri",
+  ]);
+
   function prepareWatercourses(list) {
     for (const f of list) {
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       let longestLine = f.l[0];
       let maxPts = 0;
+      let maxLineDeg = 0;
       const lineMeta = [];
       for (const line of f.l) {
         if (line.length > maxPts) {
@@ -421,10 +441,14 @@
             cum.push(total);
           }
         }
+        if (total > maxLineDeg) maxLineDeg = total;
         lineMeta.push({ cum, total });
       }
       f._bbox = [minX, minY, maxX, maxY];
       f._meta = lineMeta;
+      f._maxLineDeg = maxLineDeg;
+      f._isIconic = ICONIC_RIVERS.has(f.n);
+      f._rank = (f._isIconic ? 10000 : 0) + maxLineDeg * 500 + (f.km || 0);
       f._labelPt = longestLine[Math.floor(longestLine.length * 0.5)];
     }
   }
@@ -457,8 +481,22 @@
     for (const c of state.data.cidades) {
       if (cityMatchesFilter(c)) visCidades++;
     }
-    document.getElementById("stat-cursos").textContent = visCursos.toLocaleString("pt-BR");
-    document.getElementById("stat-cidades").textContent = visCidades.toLocaleString("pt-BR");
+    const summaryEl = document.getElementById("sidebar-summary");
+    if (summaryEl) {
+      const cursosTxt = `${visCursos.toLocaleString("pt-BR")} ${visCursos === 1 ? "curso" : "cursos"}`;
+      const cidTxt = `${visCidades.toLocaleString("pt-BR")} ${visCidades === 1 ? "cidade" : "cidades"}`;
+      summaryEl.textContent = `${cursosTxt}, ${cidTxt}`;
+    }
+    const flt = state.filters;
+    const hasActiveFilter =
+      flt.regiao !== "all" ||
+      flt.baciaNo !== "all" ||
+      flt.regime !== "all" ||
+      !flt.principais ||
+      !flt.afluentes ||
+      !flt.corregos;
+    const dot = document.getElementById("active-filter-count");
+    if (dot) dot.classList.toggle("hidden", !hasActiveFilter);
   }
 
   // -------------------------------------------------------------------------
@@ -680,38 +718,113 @@
       : [];
 
     const visPrincipais = state.filters.principais ? collectVisible(state.data.principais) : [];
+    const isBR = state.scope === "BR";
+    const visMajorPrincipais = [];
+
     if (visPrincipais.length) {
-      const groups = new Map();
+      const zoomMul = Math.min(1.6, (isBR ? 0.62 : 0.85) + zoom * 0.16);
+      const clamp01 = (v) => Math.max(0, Math.min(1, v));
+      // Smoothly reveal secondary & minor trunks as user zooms in
+      const brDetailT = clamp01((zoom - 1.15) / 1.45);
+      const brFineT = clamp01((zoom - 1.45) / 1.4);
+
+      const minorGroups = new Map();
+      const secGroups = new Map();
+      const majorGroups = new Map();
+
       for (const f of visPrincipais) {
         const rg = f.rg || "Paraná";
-        const huge = f.km >= 600 || f.n === "Rio Paraná" || f.n === "Rio Paraguai" || f.n === "Rio Amazonas" || f.n === "Rio São Francisco";
-        const key = `${rg}|${huge ? "H" : "N"}`;
-        if (!groups.has(key)) groups.set(key, { rg, huge, arr: [] });
-        groups.get(key).arr.push(f);
+        if (isBR) {
+          const isMajor = f._isIconic || f._maxLineDeg >= 3.2;
+          const isSecondary = !isMajor && (f._maxLineDeg >= 1.75 || f.km >= 950);
+          if (isMajor) {
+            visMajorPrincipais.push(f);
+            const huge = f._isIconic && (f._maxLineDeg >= 3.0 || f.km >= 1400);
+            const key = `${rg}|${huge ? "H" : "N"}`;
+            if (!majorGroups.has(key)) majorGroups.set(key, { rg, huge, arr: [] });
+            majorGroups.get(key).arr.push(f);
+          } else if (isSecondary) {
+            if (!secGroups.has(rg)) secGroups.set(rg, { rg, arr: [] });
+            secGroups.get(rg).arr.push(f);
+          } else {
+            if (!minorGroups.has(rg)) minorGroups.set(rg, { rg, arr: [] });
+            minorGroups.get(rg).arr.push(f);
+          }
+        } else {
+          const isMajor = zoom >= 1.35 || visPrincipais.length <= 28 || f._isIconic || f._maxLineDeg >= 1.1 || f.km >= 160;
+          if (isMajor) visMajorPrincipais.push(f);
+          const huge = f.km >= 600 || f._isIconic;
+          const key = `${rg}|${huge ? "H" : "N"}`;
+          if (!majorGroups.has(key)) majorGroups.set(key, { rg, huge, arr: [] });
+          majorGroups.get(key).arr.push(f);
+        }
       }
-      const zoomMul = Math.min(1.6, 0.85 + zoom * 0.16);
+
       sctx.lineCap = "round";
       sctx.lineJoin = "round";
-      for (const { rg, huge, arr } of groups.values()) {
+
+      // 1) Fine background network in BR mode (quiet hydrographic texture when zoomed out)
+      if (minorGroups.size) {
+        sctx.save();
+        sctx.globalAlpha = 0.14 + brFineT * 0.72;
+        const lw = (0.55 + brFineT * 0.9) * zoomMul;
+        for (const { rg, arr } of minorGroups.values()) {
+          const rStyle = getRegionStyle(rg, state.theme);
+          traceLinesBatched(sctx, arr, proj, zoom < 1.8 ? 2.6 : 1.2);
+          sctx.strokeStyle = rStyle.main;
+          sctx.lineWidth = lw;
+          sctx.stroke();
+        }
+        sctx.restore();
+      }
+
+      // 2) Secondary rivers in BR mode (subtle context at zoom 1, full weight when zoomed in)
+      if (secGroups.size) {
+        sctx.save();
+        sctx.globalAlpha = 0.34 + brDetailT * 0.6;
+        const lw = (0.95 + brDetailT * 0.85) * zoomMul;
+        for (const { rg, arr } of secGroups.values()) {
+          const rStyle = getRegionStyle(rg, state.theme);
+          traceLinesBatched(sctx, arr, proj, zoom < 1.6 ? 2.0 : 1.0);
+          if (brDetailT > 0.55) {
+            sctx.strokeStyle = rStyle.glow;
+            sctx.lineWidth = lw + 2.2;
+            sctx.stroke();
+          }
+          sctx.strokeStyle = rStyle.main;
+          sctx.lineWidth = lw;
+          sctx.stroke();
+        }
+        sctx.restore();
+      }
+
+      // 3) Major trunk rivers (always crisp and legible, restrained glow at far zoom)
+      const glowExtra = isBR ? (zoom < 1.5 ? 2.2 : 3.2) : 4.0;
+      const glowAlpha = isBR && zoom < 1.5 ? 0.52 : 0.85;
+      for (const { rg, huge, arr } of majorGroups.values()) {
         const rStyle = getRegionStyle(rg, state.theme);
-        const lw = (huge ? 3.4 : 2.3) * zoomMul;
+        const lw = (huge ? (isBR ? 2.4 : 3.2) : (isBR ? 1.65 : 2.1)) * zoomMul;
         traceLinesBatched(sctx, arr, proj, 1.0);
+        sctx.save();
+        sctx.globalAlpha = glowAlpha;
         sctx.strokeStyle = rStyle.glow;
-        sctx.lineWidth = lw + 4.5;
+        sctx.lineWidth = lw + glowExtra;
         sctx.stroke();
+        sctx.restore();
         sctx.strokeStyle = rStyle.main;
         sctx.lineWidth = lw;
         sctx.stroke();
       }
     }
 
-    // Batched Directional Flow Arrows (chevrons)
+    // Batched Directional Flow Arrows (chevrons) — generalized at far zoom
     if (state.filters.flowArrows) {
       const drawArrowsFor = (visList, tierKind) => {
         if (!visList.length) return;
-        const baseSpacing = state.scope === "BR" ? 1.8 : (tierKind === "principal" ? 0.55 : 0.35);
+        const baseSpacing = isBR ? 3.4 : (tierKind === "principal" ? 0.68 : 0.38);
         const arrowSpacingDeg = baseSpacing / Math.max(1, zoom * 0.75);
-        const size = tierKind === "principal" ? 5.2 : 3.8;
+        const minSegDeg = isBR ? (zoom < 1.4 ? 1.1 : (zoom < 2.2 ? 0.45 : 0.16)) : (zoom < 1.3 ? 0.22 : 0.08);
+        const size = isBR && zoom < 1.6 ? 3.6 : (tierKind === "principal" ? 4.8 : 3.6);
         const byReg = new Map();
         for (let fi = 0; fi < visList.length; fi++) {
           const f = visList[fi];
@@ -719,6 +832,8 @@
           if (!byReg.has(rg)) byReg.set(rg, []);
           byReg.get(rg).push(f);
         }
+        sctx.save();
+        sctx.globalAlpha = isBR && zoom < 1.6 ? 0.72 : 0.9;
         for (const [reg, list] of byReg.entries()) {
           sctx.beginPath();
           let any = false;
@@ -727,7 +842,7 @@
             for (let li = 0; li < f.l.length; li++) {
               const line = f.l[li];
               const { cum, total } = f._meta[li];
-              if (total < 0.08) continue;
+              if (total < minSegDeg) continue;
               const count = Math.max(1, Math.floor(total / arrowSpacingDeg));
               for (let k = 1; k <= count; k++) {
                 const dist = (k / (count + 1)) * total;
@@ -742,21 +857,23 @@
           }
           if (any) {
             sctx.strokeStyle = getRegionStyle(reg, state.theme).particle;
-            sctx.lineWidth = Math.max(1.3, size * 0.28);
+            sctx.lineWidth = Math.max(1.15, size * 0.27);
             sctx.lineCap = "round";
             sctx.lineJoin = "round";
             sctx.stroke();
           }
         }
+        sctx.restore();
       };
-      drawArrowsFor(visPrincipais, "principal");
+      const arrowPrincipais = (isBR && zoom < 1.9) || (!isBR && zoom < 1.35) ? visMajorPrincipais : visPrincipais;
+      drawArrowsFor(arrowPrincipais, "principal");
       if (zoom >= 2.2) drawArrowsFor(visAfluentes, "afluente");
       if (zoom >= 4.5) drawArrowsFor(visCorregos, "corrego");
     }
 
     // 7. Sub-basin labels & State codes (in BR mode)
     if (state.data.estados && state.data.estados.length) {
-      sctx.font = `700 ${Math.round(9 + zoom * 1.1)}px Inter, sans-serif`;
+      sctx.font = `600 ${Math.round(9 + zoom * 1.1)}px "IBM Plex Sans", sans-serif`;
       sctx.textAlign = "center";
       sctx.textBaseline = "middle";
       sctx.fillStyle = T.baciaLabel;
@@ -769,7 +886,7 @@
         sctx.fillText(est.sigla, sx, sy);
       }
     } else if (state.filters.baciasBorders && zoom < 3.2) {
-      sctx.font = `600 ${Math.round(10 + zoom * 1.2)}px Inter, sans-serif`;
+      sctx.font = `600 ${Math.round(10 + zoom * 1.2)}px "IBM Plex Sans", sans-serif`;
       sctx.textAlign = "center";
       sctx.textBaseline = "middle";
       sctx.fillStyle = T.baciaLabel;
@@ -782,18 +899,20 @@
       }
     }
 
-    // 8. River Labels
+    // 8. River Labels (prioritized by prominence with clean breathing room)
     if (state.filters.riverLabels) {
       sctx.textAlign = "center";
       sctx.textBaseline = "middle";
       const drawnBoxes = [];
+      const padX = isBR && zoom < 1.6 ? 26 : 12;
+      const padY = isBR && zoom < 1.6 ? 20 : 14;
       const tryLabel = (text, lon, lat, color, font) => {
         const sx = cx + (lon - camLon) * sLon;
         const sy = cy - (lat - camLat) * s;
         if (sx < 30 || sx > state.width - 30 || sy < 70 || sy > state.height - 30) return;
         sctx.font = font;
-        const w = sctx.measureText(text).width + 10;
-        const h = 14;
+        const w = sctx.measureText(text).width + padX;
+        const h = padY;
         for (let i = 0; i < drawnBoxes.length; i++) {
           const b = drawnBoxes[i];
           if (Math.abs(sx - b[0]) < (w + b[2]) * 0.5 && Math.abs(sy - b[1]) < (h + b[3]) * 0.5) return;
@@ -806,16 +925,20 @@
         sctx.fillText(text, sx, sy);
       };
 
-      for (const f of visPrincipais) {
-        if (f.km < 85 && zoom < 1.8) continue;
+      const labelPool = (isBR && zoom < 1.6 ? visMajorPrincipais : visPrincipais)
+        .slice()
+        .sort((a, b) => (b._rank || 0) - (a._rank || 0));
+      const minKmForLabel = isBR ? (zoom < 1.6 ? 0 : (zoom < 2.4 ? 320 : 120)) : (zoom < 1.8 ? 85 : 0);
+      for (const f of labelPool) {
+        if (!f._isIconic && f.km < minKmForLabel) continue;
         const col = getRegionStyle(f.rg, state.theme).label;
-        tryLabel(f.n, f._labelPt[0], f._labelPt[1], col, "italic 600 11px Inter, sans-serif");
+        tryLabel(f.n, f._labelPt[0], f._labelPt[1], col, 'italic 500 11px "IBM Plex Sans", sans-serif');
       }
       if (zoom >= 2.6) {
         for (const f of visAfluentes) {
           if (f.km < 30) continue;
           const col = getRegionStyle(f.rg, state.theme).label;
-          tryLabel(f.n, f._labelPt[0], f._labelPt[1], col, "italic 500 10px Inter, sans-serif");
+          tryLabel(f.n, f._labelPt[0], f._labelPt[1], col, 'italic 500 10px "IBM Plex Sans", sans-serif');
         }
       }
     }
@@ -825,20 +948,21 @@
       sctx.textAlign = "left";
       sctx.textBaseline = "middle";
       const cityLabelBoxes = [];
+      const compactCapitals = isBR && zoom < 1.9;
       for (const c of state.data.cidades) {
         if (!cityMatchesFilter(c)) continue;
         const sx = cx + (c.lon - camLon) * sLon;
         const sy = cy - (c.lat - camLat) * s;
         if (sx < -20 || sx > state.width + 20 || sy < -20 || sy > state.height + 20) continue;
 
-        const r = c.tier === "capital" ? 6.5 : (c.tier === "polo" ? 4.3 : 2.8);
+        const r = c.tier === "capital" ? (compactCapitals ? 3.8 : 6.0) : (c.tier === "polo" ? 4.2 : 2.8);
         const fill = c.tier === "capital" ? T.cityCapital : (c.tier === "polo" ? T.cityPolo : T.cityMuni);
 
-        if (c.tier === "capital") {
+        if (c.tier === "capital" && !compactCapitals) {
           sctx.beginPath();
-          sctx.arc(sx, sy, r + 4.5, 0, Math.PI * 2);
+          sctx.arc(sx, sy, r + 4.0, 0, Math.PI * 2);
           sctx.strokeStyle = fill;
-          sctx.lineWidth = 1.6;
+          sctx.lineWidth = 1.5;
           sctx.stroke();
         }
 
@@ -846,18 +970,20 @@
         sctx.arc(sx, sy, r, 0, Math.PI * 2);
         sctx.fillStyle = fill;
         sctx.fill();
-        sctx.lineWidth = 1.6;
+        sctx.lineWidth = 1.5;
         sctx.strokeStyle = T.cityStroke;
         sctx.stroke();
 
         const showName = c.tier === "capital" || (c.tier === "polo" && zoom >= 0.95) || (c.tier === "municipio" && zoom >= 2.3);
         if (showName) {
-          sctx.font = c.tier === "capital" ? "700 12px Inter, sans-serif" : (c.tier === "polo" ? "600 10.5px Inter, sans-serif" : "500 9.5px Inter, sans-serif");
+          sctx.font = c.tier === "capital"
+            ? (compactCapitals ? '600 10.5px "IBM Plex Sans", sans-serif' : '700 12px "IBM Plex Sans", sans-serif')
+            : (c.tier === "polo" ? '600 10.5px "IBM Plex Sans", sans-serif' : '500 9.5px "IBM Plex Sans", sans-serif');
           const lx = sx + r + 5;
-          const lw = sctx.measureText(c.nome).width + 6;
-          const lh = 13;
+          const lw = sctx.measureText(c.nome).width + 8;
+          const lh = compactCapitals ? 14 : 13;
           let collides = false;
-          if (c.tier !== "capital") {
+          if (c.tier !== "capital" || compactCapitals) {
             for (let i = 0; i < cityLabelBoxes.length; i++) {
               const b = cityLabelBoxes[i];
               if (lx < b[0] + b[2] && lx + lw > b[0] && Math.abs(sy - b[1]) < (lh + b[3]) * 0.5) {
@@ -880,6 +1006,7 @@
 
     // Store visible lists for fast dynamic particle pass
     state._visPrincipais = visPrincipais;
+    state._visMajorPrincipais = visMajorPrincipais;
     state._visAfluentes = visAfluentes;
     state.staticDirty = false;
     sctx.restore();
@@ -943,6 +1070,16 @@
         ctx.strokeStyle = T.highlight;
         ctx.lineWidth = lw;
         ctx.stroke();
+      } else if (hit.type === "state") {
+        const est = hit.item;
+        drawRings(
+          ctx,
+          est.rings,
+          proj,
+          hexToRgba(T.highlight, state.theme === "dark" ? 0.14 : 0.12),
+          T.highlight,
+          2.0
+        );
       } else if (hit.type === "city") {
         const c = hit.item;
         const sx = cx + (c.lon - camLon) * sLon;
@@ -957,7 +1094,7 @@
         ctx.arc(sx, sy, r, 0, Math.PI * 2);
         ctx.fillStyle = T.highlight;
         ctx.fill();
-        ctx.font = "700 11.5px Inter, sans-serif";
+        ctx.font = '700 11.5px "IBM Plex Sans", sans-serif';
         ctx.textAlign = "left";
         ctx.textBaseline = "middle";
         ctx.lineWidth = 3.2;
@@ -973,14 +1110,16 @@
       drawHighlightItem(state.hovered);
     }
 
-    // Batched animated flow particles grouped by region
+    // Batched animated flow particles grouped by region (generalized at far zoom)
     if (hasParticles) {
+      const isBR = state.scope === "BR";
       const drawParticlesBatch = (visList, tierKind) => {
         if (!visList || !visList.length) return;
-        const baseSp = state.scope === "BR" ? 1.4 : (tierKind === "principal" ? 0.42 : 0.32);
+        const baseSp = isBR ? 2.6 : (tierKind === "principal" ? 0.55 : 0.35);
         const spacingDeg = baseSp / Math.max(1, zoom * 0.7);
-        const offset = (state.flowPhase * (state.scope === "BR" ? 1.1 : 0.38)) % spacingDeg;
-        const rad = tierKind === "principal" ? 2.1 : 1.4;
+        const minSegDeg = isBR ? (zoom < 1.4 ? 1.0 : (zoom < 2.2 ? 0.45 : 0.14)) : (zoom < 1.3 ? 0.2 : 0.08);
+        const offset = (state.flowPhase * (isBR ? 1.0 : 0.38)) % spacingDeg;
+        const rad = isBR && zoom < 1.6 ? 1.45 : (tierKind === "principal" ? 1.9 : 1.35);
         const diam = rad * 2;
         const byReg = new Map();
         for (let fi = 0; fi < visList.length; fi++) {
@@ -989,6 +1128,8 @@
           if (!byReg.has(rg)) byReg.set(rg, []);
           byReg.get(rg).push(f);
         }
+        ctx.save();
+        ctx.globalAlpha = isBR && zoom < 1.6 ? 0.68 : 0.85;
         for (const [reg, list] of byReg.entries()) {
           ctx.fillStyle = getRegionStyle(reg, state.theme).particle;
           ctx.beginPath();
@@ -997,7 +1138,7 @@
             for (let li = 0; li < f.l.length; li++) {
               const line = f.l[li];
               const { cum, total } = f._meta[li];
-              if (total < 0.08) continue;
+              if (total < minSegDeg) continue;
               for (let dist = offset; dist < total; dist += spacingDeg) {
                 const [lon, lat] = getPointAlongLine(line, cum, dist);
                 const sx = cx + (lon - camLon) * sLon;
@@ -1009,9 +1150,13 @@
           }
           ctx.fill();
         }
+        ctx.restore();
       };
 
-      drawParticlesBatch(state._visPrincipais, "principal");
+      const particlePrincipais = (isBR && zoom < 1.9) || (!isBR && zoom < 1.35)
+        ? state._visMajorPrincipais
+        : state._visPrincipais;
+      drawParticlesBatch(particlePrincipais, "principal");
       if (zoom >= 1.8) drawParticlesBatch(state._visAfluentes, "afluente");
     }
 
@@ -1222,14 +1367,38 @@
       const hit = checkList(state.data.corregos, 6);
       if (hit) return { type: "water", item: hit };
     }
+
+    // 3. In Brazil view, allow hovering/clicking individual states
+    if (state.scope === "BR" && state.data.estados && state.data.estados.length) {
+      const pointInRing = (px, py, ring) => {
+        let inside = false;
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+          const xi = ring[i][0], yi = ring[i][1];
+          const xj = ring[j][0], yj = ring[j][1];
+          const intersect = ((yi > py) !== (yj > py)) && (px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-12) + xi);
+          if (intersect) inside = !inside;
+        }
+        return inside;
+      };
+      for (let i = 0; i < state.data.estados.length; i++) {
+        const est = state.data.estados[i];
+        const b = est.bounds;
+        if (b && (lon < b.minLon || lon > b.maxLon || lat < b.minLat || lat > b.maxLat)) continue;
+        for (let ri = 0; ri < est.rings.length; ri++) {
+          if (pointInRing(lon, lat, est.rings[ri])) {
+            return { type: "state", item: est };
+          }
+        }
+      }
+    }
     return null;
   }
 
   function tierLabel(t) {
-    if (t === "principal") return "Rio Principal";
-    if (t === "afluente") return "Rio Afluente";
+    if (t === "principal") return "Rio principal";
+    if (t === "afluente") return "Rio afluente";
     if (t === "ribeirao") return "Ribeirão";
-    return "Córrego / Corixo";
+    return "Córrego / corixo";
   }
 
   function showTooltip(hit, x, y) {
@@ -1239,21 +1408,28 @@
       return;
     }
     canvas.style.cursor = "pointer";
-    if (hit.type === "city") {
+    if (hit.type === "state") {
+      const est = hit.item;
+      const nome = UF_NAMES[est.sigla] || est.nome || est.sigla;
+      tooltip.innerHTML = `
+        <div class="tooltip-title">${nome} (${est.sigla})</div>
+        <div class="tooltip-sub">Clique para inspecionar ou clique duplo para abrir</div>
+      `;
+    } else if (hit.type === "city") {
       const c = hit.item;
-      const tierTxt = c.tier === "capital" ? "Capital Estadual" : (c.tier === "polo" ? "Polo Regional" : "Centro Urbano");
+      const tierTxt = c.tier === "capital" ? "Capital estadual" : (c.tier === "polo" ? "Polo regional" : "Centro urbano");
       tooltip.innerHTML = `
         <div class="tooltip-title">${c.nome}</div>
-        <div class="tooltip-sub">${tierTxt} • Sub-bacia ${c.bacia}<br/>Região Hidrográfica do ${c.regiao}</div>
+        <div class="tooltip-sub">${tierTxt}, sub-bacia ${c.bacia}<br/>Região hidrográfica do ${c.regiao}</div>
       `;
     } else {
       const f = hit.item;
       tooltip.innerHTML = `
         <div class="tooltip-title">${f.n}</div>
         <div class="tooltip-sub">
-          ${tierLabel(f.t)} • ${f.r === "P" ? "Permanente" : "Intermitente"}<br/>
-          Sub-bacia: <strong>${f.b}</strong> (Bacia do ${f.rg})<br/>
-          Fluxo: <strong>${f.dir}</strong> • ~${f.km} km
+          ${tierLabel(f.t)}, ${f.r === "P" ? "permanente" : "intermitente"}<br/>
+          Sub-bacia ${f.b} (${f.rg})<br/>
+          Fluxo ${f.dir}, ~${f.km} km
         </div>
       `;
     }
@@ -1270,7 +1446,9 @@
     const badge = document.getElementById("insp-badge");
     const title = document.getElementById("insp-title");
     const body = document.getElementById("insp-body");
+    const btnFocus = document.getElementById("btn-insp-focus");
     const btnBacia = document.getElementById("btn-insp-bacia");
+    const btnExplore = document.getElementById("btn-insp-explore");
 
     if (!hit) {
       insp.classList.add("hidden");
@@ -1278,32 +1456,49 @@
       return;
     }
 
-    if (hit.type === "city") {
+    btnFocus.classList.remove("hidden");
+    btnBacia.classList.remove("hidden");
+    btnExplore.classList.add("hidden");
+
+    if (hit.type === "state") {
+      const est = hit.item;
+      const nome = UF_NAMES[est.sigla] || est.nome || est.sigla;
+      badge.className = "badge";
+      badge.textContent = `Estado (${est.sigla})`;
+      title.textContent = nome;
+      body.innerHTML = `
+        <dt>Sigla</dt><dd>${est.sigla}</dd>
+        <dt>Base</dt><dd>ANA / IBGE SIRGAS 2000</dd>
+      `;
+      btnBacia.classList.add("hidden");
+      btnExplore.classList.remove("hidden");
+      btnExplore.dataset.uf = est.sigla;
+    } else if (hit.type === "city") {
       const c = hit.item;
       badge.className = "badge city";
-      badge.textContent = c.tier === "capital" ? "Capital Estadual" : (c.tier === "polo" ? "Polo Regional" : "Sede Municipal");
+      badge.textContent = c.tier === "capital" ? "Capital estadual" : (c.tier === "polo" ? "Polo regional" : "Sede municipal");
       title.textContent = c.nome;
       body.innerHTML = `
-        <span class="insp-k">Sub-bacia:</span><span class="insp-v">${c.bacia} (UPG ${c.bacia_no})</span>
-        <span class="insp-k">Região:</span><span class="insp-v">Bacia do ${c.regiao}</span>
-        <span class="insp-k">Coordenadas:</span><span class="insp-v">${Math.abs(c.lat).toFixed(4)}°S, ${Math.abs(c.lon).toFixed(4)}°W</span>
+        <dt>Sub-bacia</dt><dd>${c.bacia}${c.bacia_no ? ` (${c.bacia_no})` : ""}</dd>
+        <dt>Região</dt><dd>${c.regiao}</dd>
+        <dt>Coordenadas</dt><dd class="tabular">${Math.abs(c.lat).toFixed(4)}°S, ${Math.abs(c.lon).toFixed(4)}°W</dd>
       `;
-      btnBacia.dataset.baciaNo = c.bacia_no;
+      btnBacia.dataset.baciaNo = c.bacia_no || "";
+      btnBacia.classList.toggle("hidden", !c.bacia_no);
     } else {
       const f = hit.item;
       badge.className = "badge" + (f.rg === "Paraguai" ? " paraguai" : "");
       badge.textContent = tierLabel(f.t);
       title.textContent = f.n;
-      const fozDest = f.rg === "Paraguai" ? "Sistema Rio Paraguai / Pantanal" : "Sistema Rio Paraná";
       body.innerHTML = `
-        <span class="insp-k">Região:</span><span class="insp-v">Bacia do ${f.rg}</span>
-        <span class="insp-k">Sub-bacia:</span><span class="insp-v">${f.b} (UPG ${f.bn})</span>
-        <span class="insp-k">Direção:</span><span class="insp-v">${f.dir}</span>
-        <span class="insp-k">Destino:</span><span class="insp-v">${fozDest}</span>
-        <span class="insp-k">Extensão:</span><span class="insp-v">~${f.km.toLocaleString("pt-BR")} km</span>
-        <span class="insp-k">Regime:</span><span class="insp-v">${f.r === "P" ? "Permanente" : "Intermitente"}</span>
+        <dt>Região</dt><dd>${f.rg}</dd>
+        <dt>Sub-bacia</dt><dd>${f.b}${f.bn ? ` (${f.bn})` : ""}</dd>
+        <dt>Direção</dt><dd>${f.dir}</dd>
+        <dt>Extensão</dt><dd class="tabular">~${f.km.toLocaleString("pt-BR")} km</dd>
+        <dt>Regime</dt><dd>${f.r === "P" ? "Permanente" : "Intermitente"}</dd>
       `;
-      btnBacia.dataset.baciaNo = f.bn;
+      btnBacia.dataset.baciaNo = f.bn || "";
+      btnBacia.classList.toggle("hidden", !f.bn);
     }
     insp.classList.remove("hidden");
     requestRender();
@@ -1311,7 +1506,15 @@
 
   function focusSelected() {
     if (!state.selected) return;
-    if (state.selected.type === "city") {
+    if (state.selected.type === "state") {
+      const b = state.selected.item.bounds;
+      if (b) {
+        const cx = (b.minLon + b.maxLon) * 0.5;
+        const cy = (b.minLat + b.maxLat) * 0.5;
+        const span = Math.max((b.maxLon - b.minLon) * state.cosLat, b.maxLat - b.minLat, 1.5);
+        flyTo(cx, cy, Math.min(8, Math.max(1.8, 12 / span)));
+      }
+    } else if (state.selected.type === "city") {
       const c = state.selected.item;
       flyTo(c.lon, c.lat, Math.max(3.5, state.camera.zoom));
     } else {
@@ -1339,16 +1542,207 @@
   }
 
   // -------------------------------------------------------------------------
+  // Custom Selector Renderers & Helpers
+  // -------------------------------------------------------------------------
+  function normalizeStr(str) {
+    return (str || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  }
+
+  function closeAllPopovers(exceptId) {
+    const map = [
+      ["territory-popover", "btn-territory"],
+      ["audio-popover", "btn-audio-popover"],
+      ["region-popover", "btn-region-select"],
+      ["bacia-popover", "btn-bacia-select"],
+    ];
+    for (const [popId, btnId] of map) {
+      if (popId === exceptId) continue;
+      const pop = document.getElementById(popId);
+      const btn = document.getElementById(btnId);
+      if (pop) pop.classList.add("hidden");
+      if (btn) btn.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  function renderTerritoryList(query = "") {
+    const listEl = document.getElementById("territory-list");
+    if (!listEl) return;
+    const q = normalizeStr(query.trim());
+    const html = [];
+
+    const matchBR = !q || "br".includes(q) || "brasil".includes(q) || "nacional".includes(q);
+    if (matchBR) {
+      html.push(`
+        <button type="button" class="pop-item ${state.scope === "BR" ? "selected" : ""}" data-scope="BR" role="option" aria-selected="${state.scope === "BR"}">
+          <span class="pop-item-main">
+            <span class="uf-badge">BR</span>
+            <span class="pop-item-name">Brasil</span>
+          </span>
+          <span class="pop-item-meta">Visão nacional</span>
+        </button>
+      `);
+    }
+
+    let anyUF = false;
+    for (const grp of TERRITORY_GROUPS) {
+      const items = grp.ufs.filter((uf) => {
+        if (!q) return true;
+        return uf.toLowerCase().includes(q) || normalizeStr(UF_NAMES[uf]).includes(q) || normalizeStr(grp.label).includes(q);
+      });
+      if (!items.length) continue;
+      anyUF = true;
+      html.push(`<div class="pop-group-label">${grp.label}</div>`);
+      html.push(`<div class="${q ? "" : "pop-uf-grid"}">`);
+      for (const uf of items) {
+        const isSel = state.scope === uf;
+        html.push(`
+          <button type="button" class="pop-item ${isSel ? "selected" : ""}" data-scope="${uf}" role="option" aria-selected="${isSel}">
+            <span class="pop-item-main">
+              <span class="uf-badge">${uf}</span>
+              <span class="pop-item-name">${UF_NAMES[uf]}</span>
+            </span>
+          </button>
+        `);
+      }
+      html.push(`</div>`);
+    }
+
+    if (!matchBR && !anyUF) {
+      listEl.innerHTML = `<div class="pop-empty">Nenhum território encontrado</div>`;
+    } else {
+      listEl.innerHTML = html.join("");
+    }
+  }
+
+  function renderRegionPopover() {
+    const pop = document.getElementById("region-popover");
+    if (!pop) return;
+    const regioes = state.availableRegioes || [];
+    const items = [
+      `<button type="button" class="pop-item ${state.filters.regiao === "all" ? "selected" : ""}" data-regiao="all" role="option">
+        <span class="pop-item-main"><span class="pop-item-name">Todas as regiões (${regioes.length})</span></span>
+      </button>`,
+      ...regioes.map((rg) => {
+        const col = getRegionStyle(rg, state.theme).main;
+        const isSel = state.filters.regiao === rg;
+        return `
+          <button type="button" class="pop-item ${isSel ? "selected" : ""}" data-regiao="${rg}" role="option" aria-selected="${isSel}">
+            <span class="pop-item-main">
+              <span class="color-dot" style="background:${col}"></span>
+              <span class="pop-item-name">${rg}</span>
+            </span>
+          </button>
+        `;
+      }),
+    ];
+    pop.innerHTML = `<div class="popover-list">${items.join("")}</div>`;
+  }
+
+  function updateRegionButtonUI() {
+    const btnLbl = document.getElementById("region-btn-label");
+    const btnDot = document.getElementById("region-btn-dot");
+    const btnClear = document.getElementById("btn-clear-regiao");
+    const rg = state.filters.regiao;
+    if (btnClear) btnClear.classList.toggle("hidden", rg === "all");
+    if (!btnLbl || !btnDot) return;
+    if (rg === "all") {
+      btnLbl.textContent = `Todas as regiões (${state.availableRegioes.length})`;
+      btnDot.classList.add("hidden");
+    } else {
+      btnLbl.textContent = rg;
+      btnDot.style.background = getRegionStyle(rg, state.theme).main;
+      btnDot.classList.remove("hidden");
+    }
+  }
+
+  function renderBaciaList(query = "") {
+    const listEl = document.getElementById("bacia-list");
+    if (!listEl) return;
+    const q = normalizeStr(query.trim());
+    const bacias = state.data.bacias || [];
+    const filtered = bacias.filter((b) => {
+      if (state.filters.regiao !== "all" && b.regiao !== state.filters.regiao) return false;
+      if (!q) return true;
+      return normalizeStr(b.nome).includes(q) || String(b.no).includes(q) || normalizeStr(b.regiao).includes(q);
+    });
+
+    const html = [];
+    if (!q) {
+      const isAll = state.filters.baciaNo === "all";
+      html.push(`
+        <button type="button" class="pop-item ${isAll ? "selected" : ""}" data-bacia="all" role="option" aria-selected="${isAll}">
+          <span class="pop-item-main"><span class="pop-item-name">Todas (${filtered.length})</span></span>
+        </button>
+      `);
+    }
+
+    for (const b of filtered) {
+      const isSel = String(state.filters.baciaNo) === String(b.no);
+      const col = getRegionStyle(b.regiao, state.theme).main;
+      const areaTxt = b.area_km2 ? `${Math.round(b.area_km2).toLocaleString("pt-BR")} km²` : "";
+      html.push(`
+        <button type="button" class="pop-item ${isSel ? "selected" : ""}" data-bacia="${b.no}" role="option" aria-selected="${isSel}">
+          <span class="pop-item-main">
+            <span class="color-dot" style="background:${col}"></span>
+            <span class="pop-item-name">${b.nome}</span>
+          </span>
+          ${areaTxt ? `<span class="pop-item-meta tabular">${areaTxt}</span>` : ""}
+        </button>
+      `);
+    }
+
+    if (!filtered.length) {
+      listEl.innerHTML = `<div class="pop-empty">Nenhuma sub-bacia encontrada</div>`;
+    } else {
+      listEl.innerHTML = html.join("");
+    }
+  }
+
+  function updateBaciaButtonUI() {
+    const btnLbl = document.getElementById("bacia-btn-label");
+    const btnDot = document.getElementById("bacia-btn-dot");
+    const btnClear = document.getElementById("btn-clear-bacia");
+    const no = state.filters.baciaNo;
+    if (btnClear) btnClear.classList.toggle("hidden", no === "all");
+    if (!btnLbl || !btnDot) return;
+    if (no === "all") {
+      btnLbl.textContent = `Todas (${state.data.bacias.length})`;
+      btnDot.classList.add("hidden");
+    } else {
+      const b = state.data.bacias.find((x) => String(x.no) === String(no));
+      btnLbl.textContent = b ? b.nome : `Sub-bacia ${no}`;
+      if (b) {
+        btnDot.style.background = getRegionStyle(b.regiao, state.theme).main;
+        btnDot.classList.remove("hidden");
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // UI Event Wiring
   // -------------------------------------------------------------------------
   function setupEvents() {
     window.addEventListener("resize", resize);
 
-    // Pan & Zoom on canvas
+    // Pan & Zoom on canvas (Mouse)
     canvas.addEventListener("mousedown", (e) => {
+      closeAllPopovers();
       state.isDragging = true;
       state.camera.animating = false;
       state.dragStart = { x: e.clientX, y: e.clientY, lon: state.camera.lon, lat: state.camera.lat, moved: false };
+    });
+
+    canvas.addEventListener("dblclick", (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const hit = hitTest(sx, sy);
+      if (hit && hit.type === "state") {
+        loadScope(hit.item.sigla);
+        return;
+      }
+      const [lon, lat] = screenToLonLat(sx, sy);
+      flyTo(lon, lat, state.camera.zoom * 1.8);
     });
 
     window.addEventListener("mousemove", (e) => {
@@ -1374,7 +1768,7 @@
       const [lon, lat] = screenToLonLat(sx, sy);
       const ns = lat >= 0 ? "°N" : "°S";
       const ew = lon >= 0 ? "°E" : "°W";
-      coordsEl.textContent = `${Math.abs(lat).toFixed(2)}${ns}, ${Math.abs(lon).toFixed(2)}${ew} • SIRGAS 2000`;
+      coordsEl.textContent = `${Math.abs(lat).toFixed(2)}${ns}  ${Math.abs(lon).toFixed(2)}${ew}`;
 
       if (e.target === canvas) {
         const hit = hitTest(sx, sy);
@@ -1397,6 +1791,60 @@
       }
       state.isDragging = false;
       state.dragStart = null;
+    });
+
+    // Touch pan & pinch-to-zoom
+    let touchState = null;
+    canvas.addEventListener("touchstart", (e) => {
+      closeAllPopovers();
+      state.camera.animating = false;
+      if (e.touches.length === 1) {
+        const t = e.touches[0];
+        touchState = { mode: "pan", x: t.clientX, y: t.clientY, lon: state.camera.lon, lat: state.camera.lat, moved: false };
+      } else if (e.touches.length === 2) {
+        const [t0, t1] = e.touches;
+        const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+        const mx = (t0.clientX + t1.clientX) * 0.5;
+        const my = (t0.clientY + t1.clientY) * 0.5;
+        const [mLon, mLat] = screenToLonLat(mx, my);
+        touchState = { mode: "pinch", dist, zoom: state.camera.zoom, mLon, mLat };
+      }
+    }, { passive: true });
+
+    canvas.addEventListener("touchmove", (e) => {
+      if (!touchState) return;
+      if (touchState.mode === "pan" && e.touches.length === 1) {
+        const t = e.touches[0];
+        const dx = t.clientX - touchState.x;
+        const dy = t.clientY - touchState.y;
+        if (Math.hypot(dx, dy) > 6) touchState.moved = true;
+        const s = state.baseScale * state.camera.zoom;
+        state.camera.lon = touchState.lon - dx / (state.cosLat * s);
+        state.camera.lat = touchState.lat + dy / s;
+        invalidateStatic();
+      } else if (touchState.mode === "pinch" && e.touches.length === 2) {
+        e.preventDefault();
+        const [t0, t1] = e.touches;
+        const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+        const mx = (t0.clientX + t1.clientX) * 0.5;
+        const my = (t0.clientY + t1.clientY) * 0.5;
+        state.camera.zoom = Math.max(0.7, Math.min(18, touchState.zoom * (dist / Math.max(10, touchState.dist))));
+        const [lonAfter, latAfter] = screenToLonLat(mx, my);
+        state.camera.lon += touchState.mLon - lonAfter;
+        state.camera.lat += touchState.mLat - latAfter;
+        updateScaleBar();
+        invalidateStatic();
+      }
+    }, { passive: false });
+
+    canvas.addEventListener("touchend", (e) => {
+      if (touchState && touchState.mode === "pan" && !touchState.moved && e.changedTouches.length === 1) {
+        const t = e.changedTouches[0];
+        const rect = canvas.getBoundingClientRect();
+        const hit = hitTest(t.clientX - rect.left, t.clientY - rect.top);
+        openInspector(hit);
+      }
+      if (e.touches.length === 0) touchState = null;
     });
 
     canvas.addEventListener("wheel", (e) => {
@@ -1425,18 +1873,28 @@
     document.getElementById("btn-reset-view").addEventListener("click", resetView);
 
     // Sidebar toggle
-    document.getElementById("btn-toggle-sidebar").addEventListener("click", () => {
-      state.sidebarCollapsed = document.getElementById("sidebar").classList.toggle("collapsed");
+    const setSidebarOpen = (open) => {
+      state.sidebarCollapsed = !open;
+      document.getElementById("sidebar").classList.toggle("collapsed", !open);
+      document.getElementById("btn-toggle-sidebar").setAttribute("aria-expanded", String(open));
       invalidateStatic();
+    };
+    document.getElementById("btn-toggle-sidebar").addEventListener("click", () => {
+      setSidebarOpen(state.sidebarCollapsed);
+    });
+    document.getElementById("btn-close-sidebar").addEventListener("click", () => {
+      setSidebarOpen(false);
     });
 
-    // Legend toggle
-    document.getElementById("btn-toggle-legend").addEventListener("click", () => {
+    // Legend toggle (collapsed by default)
+    const toggleLegend = () => {
       const body = document.getElementById("legend-body");
-      const chev = document.getElementById("legend-chevron");
-      const isCol = body.classList.toggle("collapsed");
-      chev.style.transform = isCol ? "rotate(180deg)" : "rotate(0deg)";
-    });
+      const btn = document.getElementById("btn-toggle-legend");
+      const isHidden = body.classList.toggle("hidden");
+      btn.setAttribute("aria-expanded", String(!isHidden));
+      if (!isHidden) drawLocatorInset();
+    };
+    document.getElementById("btn-toggle-legend").addEventListener("click", toggleLegend);
 
     // Theme toggle
     document.getElementById("btn-theme").addEventListener("click", () => {
@@ -1444,87 +1902,190 @@
       document.documentElement.setAttribute("data-theme", state.theme);
       document.getElementById("icon-sun").classList.toggle("hidden", state.theme === "light");
       document.getElementById("icon-moon").classList.toggle("hidden", state.theme === "dark");
-      document.getElementById("theme-label").textContent = state.theme === "dark" ? "Escuro" : "Claro";
+      renderRegionPopover();
+      updateRegionButtonUI();
+      renderBaciaList(document.getElementById("bacia-search").value);
+      updateBaciaButtonUI();
       drawLocatorInset();
       invalidateStatic();
     });
 
-    // Music player
+    // Custom Territory Picker
+    const btnTerritory = document.getElementById("btn-territory");
+    const popTerritory = document.getElementById("territory-popover");
+    const territorySearch = document.getElementById("territory-search");
+    const territoryList = document.getElementById("territory-list");
+
+    btnTerritory.addEventListener("click", () => {
+      const opening = popTerritory.classList.contains("hidden");
+      closeAllPopovers(opening ? "territory-popover" : null);
+      popTerritory.classList.toggle("hidden", !opening);
+      btnTerritory.setAttribute("aria-expanded", String(opening));
+      if (opening) {
+        territorySearch.value = "";
+        renderTerritoryList("");
+        setTimeout(() => territorySearch.focus(), 10);
+      }
+    });
+
+    territorySearch.addEventListener("input", () => {
+      renderTerritoryList(territorySearch.value);
+    });
+
+    territorySearch.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        const first = territoryList.querySelector("button[data-scope]");
+        if (first) {
+          closeAllPopovers();
+          loadScope(first.dataset.scope);
+        }
+      }
+    });
+
+    territoryList.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-scope]");
+      if (!btn) return;
+      closeAllPopovers();
+      loadScope(btn.dataset.scope);
+    });
+
+    // Quick back to Brasil button
+    document.getElementById("btn-back-br").addEventListener("click", () => loadScope("BR"));
+    document.getElementById("btn-fallback-ms").addEventListener("click", () => loadScope("MS"));
+    document.getElementById("btn-fallback-br").addEventListener("click", () => loadScope("BR"));
+
+    // Compact Audio Popover
+    const btnAudioPop = document.getElementById("btn-audio-popover");
+    const popAudio = document.getElementById("audio-popover");
     const btnMusic = document.getElementById("btn-music-toggle");
     const iconPlay = document.getElementById("icon-play");
     const iconPause = document.getElementById("icon-pause");
-    const eqBars = document.getElementById("eq-bars");
+    const musicLbl = document.getElementById("music-toggle-label");
+    const audioDot = document.getElementById("audio-live-dot");
+
+    btnAudioPop.addEventListener("click", () => {
+      const opening = popAudio.classList.contains("hidden");
+      closeAllPopovers(opening ? "audio-popover" : null);
+      popAudio.classList.toggle("hidden", !opening);
+      btnAudioPop.setAttribute("aria-expanded", String(opening));
+    });
 
     btnMusic.addEventListener("click", () => {
       const playing = audio.toggle();
       iconPlay.classList.toggle("hidden", playing);
       iconPause.classList.toggle("hidden", !playing);
-      eqBars.classList.toggle("playing", playing);
-    });
-    document.getElementById("music-track").addEventListener("change", (e) => {
-      audio.setTrack(e.target.value);
-    });
-    document.getElementById("music-volume").addEventListener("input", (e) => {
-      audio.setVolume(Number(e.target.value) / 100);
+      musicLbl.textContent = playing ? "Pausar" : "Reproduzir";
+      btnMusic.setAttribute("aria-pressed", String(playing));
+      audioDot.classList.toggle("hidden", !playing);
     });
 
-    // Territory (Brasil / UF) selector
-    const scopeSel = document.getElementById("scope-select");
-    if (scopeSel) {
-      scopeSel.addEventListener("change", (e) => {
-        loadScope(e.target.value);
+    document.getElementById("audio-tracks").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-track]");
+      if (!btn) return;
+      document.querySelectorAll("#audio-tracks .track-opt").forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-checked", String(active));
       });
-    }
-    const btnFallbackMs = document.getElementById("btn-fallback-ms");
-    if (btnFallbackMs) btnFallbackMs.addEventListener("click", () => loadScope("MS"));
-    const btnFallbackBr = document.getElementById("btn-fallback-br");
-    if (btnFallbackBr) btnFallbackBr.addEventListener("click", () => loadScope("BR"));
+      audio.setTrack(btn.dataset.track);
+    });
 
-    // Região Hidrográfica filter (delegated for dynamic buttons + select)
+    document.getElementById("music-volume").addEventListener("input", (e) => {
+      const val = Number(e.target.value);
+      document.getElementById("volume-val").textContent = `${val}%`;
+      audio.setVolume(val / 100);
+    });
+
+    // Região Hidrográfica filter (segmented for <=3, custom color popover for >3)
     const regGroup = document.getElementById("filter-regiao");
-    const regSelect = document.getElementById("filter-regiao-select");
+    const btnRegSel = document.getElementById("btn-region-select");
+    const popReg = document.getElementById("region-popover");
+
     const applyRegiaoFilter = (regValue) => {
       state.filters.regiao = regValue;
       state.filters.baciaNo = "all";
-      document.getElementById("filter-bacia").value = "all";
-      document.getElementById("btn-clear-bacia").classList.add("hidden");
       regGroup.querySelectorAll("button").forEach((b) => b.classList.toggle("active", b.dataset.regiao === regValue));
-      if (regSelect) regSelect.value = regValue;
+      renderRegionPopover();
+      updateRegionButtonUI();
+      renderBaciaList("");
+      updateBaciaButtonUI();
       updateStats();
       invalidateStatic();
     };
+
     regGroup.addEventListener("click", (e) => {
       const btn = e.target.closest("button[data-regiao]");
       if (btn) applyRegiaoFilter(btn.dataset.regiao);
     });
-    if (regSelect) {
-      regSelect.addEventListener("change", (e) => applyRegiaoFilter(e.target.value));
-    }
 
-    // Sub-bacia filter
-    const selBacia = document.getElementById("filter-bacia");
-    const btnClearBacia = document.getElementById("btn-clear-bacia");
+    document.getElementById("btn-clear-regiao").addEventListener("click", () => applyRegiaoFilter("all"));
+
+    btnRegSel.addEventListener("click", () => {
+      const opening = popReg.classList.contains("hidden");
+      closeAllPopovers(opening ? "region-popover" : null);
+      popReg.classList.toggle("hidden", !opening);
+      btnRegSel.setAttribute("aria-expanded", String(opening));
+    });
+
+    popReg.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-regiao]");
+      if (!btn) return;
+      closeAllPopovers();
+      applyRegiaoFilter(btn.dataset.regiao);
+    });
+
+    // Custom Searchable Sub-bacia Picker
+    const btnBaciaSel = document.getElementById("btn-bacia-select");
+    const popBacia = document.getElementById("bacia-popover");
+    const baciaSearch = document.getElementById("bacia-search");
+    const baciaList = document.getElementById("bacia-list");
+
     const selectBaciaByNo = (no) => {
       state.filters.baciaNo = no;
-      selBacia.value = String(no);
-      btnClearBacia.classList.toggle("hidden", no === "all");
       if (no !== "all") {
         const b = state.data.bacias.find((x) => String(x.no) === String(no));
         if (b) {
           if (state.filters.regiao !== "all" && state.filters.regiao !== b.regiao) {
             state.filters.regiao = "all";
-            document.querySelectorAll("#filter-regiao button").forEach((btn) =>
+            regGroup.querySelectorAll("button").forEach((btn) =>
               btn.classList.toggle("active", btn.dataset.regiao === "all")
             );
+            renderRegionPopover();
+            updateRegionButtonUI();
           }
           flyTo(b.center[0], b.center[1], 2.2);
         }
       }
+      renderBaciaList(baciaSearch.value);
+      updateBaciaButtonUI();
       updateStats();
       invalidateStatic();
     };
-    selBacia.addEventListener("change", (e) => selectBaciaByNo(e.target.value));
-    btnClearBacia.addEventListener("click", () => selectBaciaByNo("all"));
+
+    btnBaciaSel.addEventListener("click", () => {
+      const opening = popBacia.classList.contains("hidden");
+      closeAllPopovers(opening ? "bacia-popover" : null);
+      popBacia.classList.toggle("hidden", !opening);
+      btnBaciaSel.setAttribute("aria-expanded", String(opening));
+      if (opening) {
+        baciaSearch.value = "";
+        renderBaciaList("");
+        setTimeout(() => baciaSearch.focus(), 10);
+      }
+    });
+
+    baciaSearch.addEventListener("input", () => {
+      renderBaciaList(baciaSearch.value);
+    });
+
+    baciaList.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-bacia]");
+      if (!btn) return;
+      closeAllPopovers();
+      selectBaciaByNo(btn.dataset.bacia);
+    });
+
+    document.getElementById("btn-clear-bacia").addEventListener("click", () => selectBaciaByNo("all"));
 
     // Regime filter
     document.querySelectorAll("#filter-regime button").forEach((btn) => {
@@ -1537,7 +2098,7 @@
       });
     });
 
-    // Checkboxes
+    // Checkboxes / Switches
     const bindChk = (id, key, onChange, isDynamicOnly) => {
       document.getElementById(id).addEventListener("change", (e) => {
         state.filters[key] = e.target.checked;
@@ -1550,7 +2111,9 @@
     bindChk("chk-principais", "principais");
     bindChk("chk-afluentes", "afluentes");
     bindChk("chk-corregos", "corregos");
-    bindChk("chk-flow-particles", "flowParticles", null, true);
+    bindChk("chk-flow-particles", "flowParticles", (checked) => {
+      document.getElementById("flow-speed-wrap").classList.toggle("hidden", !checked);
+    }, true);
     bindChk("chk-flow-arrows", "flowArrows");
     bindChk("chk-river-labels", "riverLabels");
     bindChk("chk-cidades", "cidades");
@@ -1561,27 +2124,28 @@
       document.getElementById("legend-aquifers").classList.toggle("hidden", !checked);
     });
 
-    // Satellite layer toggle (synced between topbar button and sidebar checkbox)
-    const chkSat = document.getElementById("chk-satelite");
+    // Satellite toggle (single source of truth in topbar + opacity slider in sidebar)
     const btnSat = document.getElementById("btn-satelite");
     const satOpWrap = document.getElementById("satelite-opacity-wrap");
     const setSatellite = (enabled) => {
       state.filters.satelite = enabled;
-      chkSat.checked = enabled;
       btnSat.classList.toggle("active", enabled);
       btnSat.setAttribute("aria-pressed", String(enabled));
       satOpWrap.classList.toggle("hidden", !enabled);
       invalidateStatic();
     };
-    chkSat.addEventListener("change", (e) => setSatellite(e.target.checked));
     btnSat.addEventListener("click", () => setSatellite(!state.filters.satelite));
     document.getElementById("satelite-opacity").addEventListener("input", (e) => {
-      state.filters.sateliteOpacity = Number(e.target.value) / 100;
+      const val = Number(e.target.value);
+      document.getElementById("satelite-opacity-val").textContent = `${val}%`;
+      state.filters.sateliteOpacity = val / 100;
       invalidateStatic();
     });
 
     document.getElementById("flow-speed").addEventListener("input", (e) => {
-      state.filters.flowSpeed = Number(e.target.value) / 100;
+      const val = Number(e.target.value) / 100;
+      document.getElementById("flow-speed-val").textContent = `${val.toFixed(1)}×`;
+      state.filters.flowSpeed = val;
     });
 
     // Inspector actions
@@ -1590,6 +2154,10 @@
     document.getElementById("btn-insp-bacia").addEventListener("click", (e) => {
       const bn = e.currentTarget.dataset.baciaNo;
       if (bn) selectBaciaByNo(bn);
+    });
+    document.getElementById("btn-insp-explore").addEventListener("click", (e) => {
+      const uf = e.currentTarget.dataset.uf;
+      if (uf) loadScope(uf);
     });
 
     // Reset all filters
@@ -1606,16 +2174,16 @@
       state.filters.baciasBorders = true;
       state.filters.hidrogeo = false;
       document.querySelectorAll("#filter-regiao button").forEach((b) => b.classList.toggle("active", b.dataset.regiao === "all"));
-      const regSel = document.getElementById("filter-regiao-select");
-      if (regSel) regSel.value = "all";
       document.querySelectorAll("#filter-regime button").forEach((b) => b.classList.toggle("active", b.dataset.regime === "all"));
-      selBacia.value = "all";
-      btnClearBacia.classList.add("hidden");
       ["chk-principais", "chk-afluentes", "chk-corregos", "chk-cidades", "chk-pantanal", "chk-massas", "chk-bacias-borders"].forEach(
         (id) => (document.getElementById(id).checked = true)
       );
       document.getElementById("chk-hidrogeo").checked = false;
       document.getElementById("legend-aquifers").classList.add("hidden");
+      renderRegionPopover();
+      updateRegionButtonUI();
+      renderBaciaList("");
+      updateBaciaButtonUI();
       setSatellite(false);
       openInspector(null);
       updateStats();
@@ -1633,13 +2201,15 @@
         document.querySelectorAll("#filter-regiao button").forEach((b) =>
           b.classList.toggle("active", b.dataset.regiao === "all")
         );
+        renderRegionPopover();
+        updateRegionButtonUI();
         changed = true;
       }
 
       if (state.filters.baciaNo !== "all" && String(state.filters.baciaNo) !== String(itemBaciaNo)) {
         state.filters.baciaNo = "all";
-        selBacia.value = "all";
-        btnClearBacia.classList.add("hidden");
+        renderBaciaList("");
+        updateBaciaButtonUI();
         changed = true;
       }
 
@@ -1679,60 +2249,150 @@
       }
     };
 
-    // Search autocomplete
+    // Global Search with keyboard navigation
     const searchInput = document.getElementById("search-input");
     const searchResults = document.getElementById("search-results");
+    const btnSearchClear = document.getElementById("btn-search-clear");
+    let currentMatches = [];
+    let activeSearchIdx = -1;
+
+    const selectSearchMatch = (m) => {
+      searchResults.classList.add("hidden");
+      searchInput.value = m.label;
+      btnSearchClear.classList.remove("hidden");
+      if (m.type === "state") {
+        loadScope(m.item.sigla);
+      } else if (m.type === "bacia") {
+        openInspector(null);
+        selectBaciaByNo(m.item.no);
+      } else {
+        ensureItemVisible(m);
+        openInspector(m);
+        focusSelected();
+      }
+    };
+
+    const highlightSearchItem = () => {
+      const els = searchResults.querySelectorAll(".search-item[data-idx]");
+      els.forEach((el, i) => el.classList.toggle("active", i === activeSearchIdx));
+      if (activeSearchIdx >= 0 && els[activeSearchIdx]) {
+        els[activeSearchIdx].scrollIntoView({ block: "nearest" });
+      }
+    };
 
     searchInput.addEventListener("input", () => {
-      const q = searchInput.value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      const raw = searchInput.value.trim();
+      btnSearchClear.classList.toggle("hidden", !raw);
+      const q = normalizeStr(raw);
       if (q.length < 2) {
         searchResults.classList.add("hidden");
+        currentMatches = [];
+        activeSearchIdx = -1;
         return;
       }
       const matches = [];
+      if (state.scope === "BR" && state.data.estados) {
+        for (const est of state.data.estados) {
+          const nome = UF_NAMES[est.sigla] || est.nome || est.sigla;
+          if (normalizeStr(nome).includes(q) || est.sigla.toLowerCase() === q) {
+            matches.push({ type: "state", item: est, label: `${nome} (${est.sigla})`, meta: "Abrir estado" });
+          }
+        }
+      }
       for (const b of state.data.bacias) {
-        const n = b.nome.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-        if (n.includes(q)) matches.push({ type: "bacia", item: b, label: `Sub-bacia ${b.nome}`, meta: `UPG ${b.no} • Bacia do ${b.regiao}` });
+        if (normalizeStr(b.nome).includes(q)) {
+          matches.push({ type: "bacia", item: b, label: b.nome, meta: `Bacia, ${b.regiao}` });
+        }
       }
       for (const c of state.data.cidades) {
-        const n = c.nome.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-        if (n.includes(q)) matches.push({ type: "city", item: c, label: c.nome, meta: `Cidade • ${c.bacia}` });
+        if (normalizeStr(c.nome).includes(q)) {
+          matches.push({ type: "city", item: c, label: c.nome, meta: `Cidade, ${c.bacia}` });
+        }
       }
       for (const f of state.data.allWatercourses) {
-        const n = f.n.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-        if (n.includes(q)) matches.push({ type: "water", item: f, label: f.n, meta: `${tierLabel(f.t)} • ${f.b}` });
-        if (matches.length >= 25) break;
+        if (normalizeStr(f.n).includes(q)) {
+          matches.push({ type: "water", item: f, label: f.n, meta: `${tierLabel(f.t)}, ${f.b}` });
+        }
+        if (matches.length >= 24) break;
       }
-      if (!matches.length) {
-        searchResults.innerHTML = `<div class="search-item"><span>Nenhum resultado encontrado</span></div>`;
+      currentMatches = matches.slice(0, 18);
+      activeSearchIdx = currentMatches.length ? 0 : -1;
+
+      if (!currentMatches.length) {
+        searchResults.innerHTML = `<div class="pop-empty">Nenhum resultado para "${raw}"</div>`;
       } else {
-        searchResults.innerHTML = matches.slice(0, 18).map((m, idx) => `
-          <div class="search-item" data-idx="${idx}">
-            <span>${m.label}</span>
+        searchResults.innerHTML = currentMatches.map((m, idx) => `
+          <button type="button" class="search-item ${idx === 0 ? "active" : ""}" data-idx="${idx}" role="option">
+            <span class="search-item-title">${m.label}</span>
             <span class="search-item-meta">${m.meta}</span>
-          </div>
+          </button>
         `).join("");
-        searchResults.querySelectorAll(".search-item").forEach((el) => {
-          el.addEventListener("click", () => {
-            const m = matches[Number(el.dataset.idx)];
-            searchResults.classList.add("hidden");
-            searchInput.value = m.label;
-            if (m.type === "bacia") {
-              openInspector(null);
-              selectBaciaByNo(m.item.no);
-            } else {
-              ensureItemVisible(m);
-              openInspector(m);
-              focusSelected();
-            }
-          });
+        searchResults.querySelectorAll(".search-item[data-idx]").forEach((el) => {
+          el.addEventListener("click", () => selectSearchMatch(currentMatches[Number(el.dataset.idx)]));
         });
       }
       searchResults.classList.remove("hidden");
     });
 
+    searchInput.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" && currentMatches.length) {
+        e.preventDefault();
+        activeSearchIdx = (activeSearchIdx + 1) % currentMatches.length;
+        highlightSearchItem();
+      } else if (e.key === "ArrowUp" && currentMatches.length) {
+        e.preventDefault();
+        activeSearchIdx = (activeSearchIdx - 1 + currentMatches.length) % currentMatches.length;
+        highlightSearchItem();
+      } else if (e.key === "Enter" && activeSearchIdx >= 0 && currentMatches[activeSearchIdx]) {
+        e.preventDefault();
+        selectSearchMatch(currentMatches[activeSearchIdx]);
+      } else if (e.key === "Escape") {
+        searchResults.classList.add("hidden");
+        searchInput.blur();
+      }
+    });
+
+    btnSearchClear.addEventListener("click", () => {
+      searchInput.value = "";
+      btnSearchClear.classList.add("hidden");
+      searchResults.classList.add("hidden");
+      currentMatches = [];
+      searchInput.focus();
+    });
+
+    // Global click-outside & keyboard shortcuts
     document.addEventListener("click", (e) => {
       if (!e.target.closest(".search-wrap")) searchResults.classList.add("hidden");
+      if (!e.target.closest(".picker-wrap")) closeAllPopovers();
+    });
+
+    document.addEventListener("keydown", (e) => {
+      const inInput = e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA";
+      if ((e.key === "k" && (e.metaKey || e.ctrlKey)) || (e.key === "/" && !inInput)) {
+        e.preventDefault();
+        closeAllPopovers();
+        searchInput.focus();
+        searchInput.select();
+        return;
+      }
+      if (e.key === "Escape") {
+        closeAllPopovers();
+        searchResults.classList.add("hidden");
+        if (state.selected) openInspector(null);
+        return;
+      }
+      if (inInput) return;
+      if (e.key === "+" || e.key === "=") {
+        flyTo(state.camera.lon, state.camera.lat, state.camera.zoom * 1.45);
+      } else if (e.key === "-") {
+        flyTo(state.camera.lon, state.camera.lat, state.camera.zoom / 1.45);
+      } else if (e.key === "0") {
+        resetView();
+      } else if (e.key === "s" || e.key === "S") {
+        setSatellite(!state.filters.satelite);
+      } else if (e.key === "l" || e.key === "L") {
+        toggleLegend();
+      }
     });
   }
 
@@ -1755,11 +2415,17 @@
   function updateTerritoryUI(scope, scopeName, data) {
     const titleEl = document.getElementById("app-title");
     if (titleEl) {
-      titleEl.textContent = scope === "BR" ? "Hidrografia do Brasil" : `Hidrografia — ${scopeName}`;
+      titleEl.textContent = scopeName;
     }
-    document.title = `Mapa Hidrográfico Interativo — ${scopeName}`;
-    const scopeSel = document.getElementById("scope-select");
-    if (scopeSel && scopeSel.value !== scope) scopeSel.value = scope;
+    document.title = `Atlas Hidrográfico — ${scopeName}`;
+
+    const codeEl = document.getElementById("territory-code");
+    const nameEl = document.getElementById("territory-name");
+    if (codeEl) codeEl.textContent = scope;
+    if (nameEl) nameEl.textContent = scopeName;
+
+    const btnBackBr = document.getElementById("btn-back-br");
+    if (btnBackBr) btnBackBr.classList.toggle("hidden", scope === "BR");
 
     // Collect distinct hydrographic regions present in bacias or watercourses
     const regSet = new Set();
@@ -1768,95 +2434,83 @@
     const regioes = Array.from(regSet);
     state.availableRegioes = regioes;
 
-    // Update Região Hidrográfica control (segmented buttons for <=3, dropdown for >3)
+    // Update Região Hidrográfica control (segmented buttons for <=3, custom color picker for >3)
     const regGroup = document.getElementById("filter-regiao");
-    const regSelect = document.getElementById("filter-regiao-select");
+    const regPicker = document.getElementById("region-picker");
     if (regioes.length <= 3) {
       regGroup.classList.remove("hidden");
-      if (regSelect) regSelect.classList.add("hidden");
-      regGroup.innerHTML = `<button data-regiao="all" class="active">Todas</button>` +
+      if (regPicker) regPicker.classList.add("hidden");
+      regGroup.innerHTML = `<button type="button" data-regiao="all" class="active">Todas</button>` +
         regioes.map((rg) => {
           const cls = rg === "Paraguai" ? "seg-paraguai" : (rg === "Paraná" ? "seg-parana" : "");
-          return `<button data-regiao="${rg}" class="${cls}">${rg}</button>`;
+          return `<button type="button" data-regiao="${rg}" class="${cls}">${rg}</button>`;
         }).join("");
     } else {
       regGroup.classList.add("hidden");
-      if (regSelect) {
-        regSelect.classList.remove("hidden");
-        regSelect.innerHTML = `<option value="all">Todas as ${regioes.length} Regiões Hidrográficas</option>` +
-          regioes.map((rg) => `<option value="${rg}">${rg}</option>`).join("");
-      }
+      if (regPicker) regPicker.classList.remove("hidden");
+      renderRegionPopover();
     }
+    updateRegionButtonUI();
 
-    // Update Sub-bacias dropdown
-    const selBacia = document.getElementById("filter-bacia");
+    // Update Sub-bacias section & custom searchable picker
+    const sectionBacias = document.getElementById("section-bacias");
     const baciaLbl = document.getElementById("lbl-bacias-section");
     if (baciaLbl) {
-      baciaLbl.textContent = scope === "MS" ? "Sub-bacias (UPGs)" : (scope === "BR" ? "Regiões Hidrográficas" : "Bacias / Regiões");
+      baciaLbl.textContent = scope === "MS" ? "Sub-bacias (UPGs)" : (scope === "BR" ? "Regiões hidrográficas" : "Bacias e sub-bacias");
     }
-    selBacia.innerHTML = `<option value="all">Todas (${data.bacias.length})</option>`;
-    if (regioes.length > 1 && data.bacias.length > regioes.length) {
-      for (const rg of regioes) {
-        const grp = document.createElement("optgroup");
-        grp.label = `Região Hidrográfica — ${rg}`;
-        for (const b of data.bacias.filter((x) => x.regiao === rg)) {
-          const opt = document.createElement("option");
-          opt.value = b.no;
-          opt.textContent = `${b.no}. ${b.nome} (${(b.area_km2 || 0).toLocaleString("pt-BR")} km²)`;
-          grp.appendChild(opt);
-        }
-        if (grp.children.length) selBacia.appendChild(grp);
-      }
-    } else {
-      for (const b of data.bacias) {
-        const opt = document.createElement("option");
-        opt.value = b.no;
-        opt.textContent = `${b.no}. ${b.nome} (${(b.area_km2 || 0).toLocaleString("pt-BR")} km²)`;
-        selBacia.appendChild(opt);
-      }
+    if (sectionBacias) {
+      sectionBacias.classList.toggle("hidden", !data.bacias.length || (scope === "BR" && regioes.length > 3));
     }
+    renderBaciaList("");
+    updateBaciaButtonUI();
 
     // Dynamic legend for regions
     const legReg = document.getElementById("legend-regioes");
     if (legReg) {
-      const items = (regioes.length ? regioes : ["Paraná"]).slice(0, 8).map((rg) => {
+      const items = (regioes.length ? regioes : ["Paraná"]).slice(0, 12).map((rg) => {
         const col = getRegionStyle(rg, state.theme).main;
         return `<div class="legend-item"><span class="leg-line" style="background:${col}"></span><span>${rg}</span></div>`;
       }).join("");
-      legReg.innerHTML = `<div class="legend-group-title">Regiões Hidrográficas</div>${items}`;
+      legReg.innerHTML = `<div class="legend-group-title">Regiões hidrográficas</div>${items}`;
     }
 
     // Layer counts & visibility of optional layers
-    document.getElementById("cnt-principais").textContent = `(${data.principais.length})`;
-    document.getElementById("cnt-afluentes").textContent = `(${data.afluentes.length})`;
-    document.getElementById("cnt-corregos").textContent = `(${data.corregos.length.toLocaleString("pt-BR")})`;
+    document.getElementById("cnt-principais").textContent = data.principais.length.toLocaleString("pt-BR");
+    document.getElementById("cnt-afluentes").textContent = data.afluentes.length.toLocaleString("pt-BR");
+    document.getElementById("cnt-corregos").textContent = data.corregos.length.toLocaleString("pt-BR");
+    const rowAfl = document.getElementById("row-afluentes");
+    if (rowAfl) rowAfl.classList.toggle("hidden", !data.afluentes.length);
+    const rowCor = document.getElementById("row-corregos");
+    if (rowCor) rowCor.classList.toggle("hidden", !data.corregos.length);
 
-    const lblCid = document.getElementById("lbl-cidades");
-    if (lblCid) lblCid.textContent = data.cidades.length ? `Centros Urbanos (${data.cidades.length})` : "Centros Urbanos";
-    const lblBac = document.getElementById("lbl-bacias-borders");
-    if (lblBac) lblBac.textContent = data.bacias.length ? `Divisas das Bacias (${data.bacias.length})` : "Divisas das Bacias";
+    const cntCid = document.getElementById("cnt-cidades");
+    if (cntCid) cntCid.textContent = data.cidades.length ? data.cidades.length.toLocaleString("pt-BR") : "";
+
     const lblPan = document.getElementById("lbl-pantanal");
-    if (lblPan) lblPan.textContent = scope === "MS" ? "Pantanal / Áreas Alagadas" : "Áreas Alagadas / Várzeas";
+    if (lblPan) lblPan.textContent = scope === "MS" ? "Pantanal e áreas alagadas" : "Áreas alagadas e várzeas";
 
+    const hasPan = Boolean(data.pantanal && data.pantanal.rings && data.pantanal.rings.length);
     const rowHidro = document.getElementById("row-hidrogeo");
     if (rowHidro) rowHidro.classList.toggle("hidden", !data.hidrogeo.length);
     const rowPan = document.getElementById("row-pantanal");
-    if (rowPan) rowPan.classList.toggle("hidden", !(data.pantanal && data.pantanal.rings && data.pantanal.rings.length));
+    if (rowPan) rowPan.classList.toggle("hidden", !hasPan);
+    const legPan = document.getElementById("leg-item-pantanal");
+    if (legPan) legPan.classList.toggle("hidden", !hasPan);
     const rowMassas = document.getElementById("row-massas");
     if (rowMassas) rowMassas.classList.toggle("hidden", !data.massas.length);
 
     const locCap = document.getElementById("locator-caption");
     if (locCap) {
       locCap.textContent = scope === "MS"
-        ? "Divisor: Paraguai (1) • Paraná (2)"
-        : (scope === "BR" ? "Brasil • 12 Regiões Hidrográficas" : `${scopeName} (${scope}) • SIRGAS 2000`);
+        ? "Divisor Paraguai e Paraná"
+        : (scope === "BR" ? "Brasil, 12 regiões hidrográficas" : `${scopeName} (${scope})`);
     }
 
     const credits = document.getElementById("credits-text");
     if (credits) {
       credits.innerHTML = scope === "MS"
-        ? "Fontes oficiais: <strong>SGB/CPRM (2024)</strong> Mapa Hidrogeológico de MS, <strong>IMASUL/SEMAC</strong> Base Hidrográfica SIRGAS 2000 &amp; <strong>Esri World Imagery</strong>."
-        : "Fontes oficiais: <strong>ANA / SNIRH</strong> (BHO 6 &amp; Regiões Hidrográficas), <strong>IBGE</strong> (Malhas 2025 &amp; BC250) &amp; <strong>Esri World Imagery</strong>.";
+        ? "Fontes: SGB/CPRM (2024), IMASUL/SEMAC (SIRGAS 2000) e Esri World Imagery."
+        : "Fontes: ANA/SNIRH (BHO 6), IBGE (Malhas 2025 e BC250) e Esri World Imagery.";
     }
   }
 
@@ -2005,6 +2659,11 @@
   }
 
   function init() {
+    if (window.innerWidth <= 960) {
+      state.sidebarCollapsed = true;
+      document.getElementById("sidebar").classList.add("collapsed");
+      document.getElementById("btn-toggle-sidebar").setAttribute("aria-expanded", "false");
+    }
     resize();
     setupEvents();
     const params = new URLSearchParams(window.location.search);
