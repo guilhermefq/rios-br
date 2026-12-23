@@ -2,7 +2,7 @@
 <html lang="pt-BR" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Atlas Hidrográfico — Brasil</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -13,6 +13,9 @@
   <div id="app">
     <!-- Full-viewport Interactive Map Canvas -->
     <canvas id="map-canvas" aria-label="Mapa hidrográfico interativo do Brasil"></canvas>
+
+    <!-- Mobile Sheet Scrim -->
+    <div id="mobile-scrim" class="mobile-scrim hidden" aria-hidden="true"></div>
 
     <!-- Hover Tooltip -->
     <div id="tooltip" class="tooltip hidden" role="status" aria-live="polite"></div>
@@ -51,7 +54,14 @@
         <span class="nav-divider" aria-hidden="true"></span>
 
         <!-- Global Map Search -->
-        <div class="search-wrap">
+        <button id="btn-mobile-search" class="nav-btn icon-only mobile-search-trigger" type="button" title="Buscar rio, cidade ou bacia" aria-label="Abrir busca" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        </button>
+
+        <div class="search-wrap" id="search-wrap">
+          <button id="btn-search-back" class="search-back" type="button" aria-label="Fechar busca">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+          </button>
           <svg class="search-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
           <input id="search-input" type="search" placeholder="Buscar rio, cidade ou bacia..." autocomplete="off" aria-label="Buscar rio, cidade ou bacia" />
           <kbd class="search-kbd" id="search-kbd" aria-hidden="true">/</kbd>
@@ -124,6 +134,7 @@
 
     <!-- Left Collapsible Layers & Filters Panel -->
     <aside id="sidebar" class="sidebar surface" aria-label="Camadas e filtros">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="sidebar-header">
         <div class="sidebar-heading">
           <h1 id="app-title">Mato Grosso do Sul</h1>
@@ -315,6 +326,7 @@
 
     <!-- Selected Feature Inspector -->
     <section id="inspector" class="inspector surface hidden" aria-label="Detalhes do elemento selecionado">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="inspector-header">
         <div>
           <span id="insp-badge" class="badge">Rio principal</span>
@@ -348,6 +360,13 @@
     <!-- Bottom-Right Collapsible Legend (collapsed by default to keep map open) -->
     <aside id="legend-panel" class="legend-dock" aria-label="Legenda cartográfica">
       <div id="legend-body" class="legend-card surface hidden">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="legend-sheet-head">
+          <span class="legend-sheet-title">Legenda cartográfica</span>
+          <button id="btn-close-legend" class="icon-close" type="button" aria-label="Fechar legenda">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
         <div class="legend-group" id="legend-regioes">
           <div class="legend-group-title">Regiões hidrográficas</div>
           <div class="legend-item"><span class="leg-line leg-paraguai-main"></span><span>Paraguai</span></div>

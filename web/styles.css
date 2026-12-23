@@ -35,6 +35,7 @@
   --shadow-panel: 0 8px 24px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.56), 0 2px 6px rgba(0, 0, 0, 0.35);
   --focus-ring: 0 0 0 2px #0a1318, 0 0 0 4px #38b6c9;
+  --scrim: rgba(4, 10, 14, 0.56);
 }
 
 /* Light Theme: Papel Cartográfico */
@@ -59,6 +60,7 @@
   --shadow-panel: 0 6px 20px rgba(19, 34, 43, 0.1), 0 1px 2px rgba(19, 34, 43, 0.06);
   --shadow-popover: 0 14px 36px rgba(19, 34, 43, 0.16), 0 2px 6px rgba(19, 34, 43, 0.08);
   --focus-ring: 0 0 0 2px #fafcfd, 0 0 0 4px #0e6b7c;
+  --scrim: rgba(19, 34, 43, 0.34);
 }
 
 *,
@@ -74,6 +76,7 @@ body,
 #app {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
   font-family: var(--font-sans);
   font-size: 14px;
@@ -81,7 +84,25 @@ body,
   background: var(--bg-map);
   color: var(--text-primary);
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
   user-select: none;
+}
+
+.mobile-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  background: var(--scrim);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  transition: opacity 200ms ease;
+}
+
+.nav-btn.mobile-search-trigger,
+.search-back,
+.sheet-handle,
+.legend-sheet-head {
+  display: none;
 }
 
 button,
@@ -1484,13 +1505,13 @@ input:focus-visible {
    ========================================================================== */
 @media (max-width: 960px) {
   .nav-dock {
-    max-width: calc(100vw - 150px);
+    max-width: calc(100vw - 170px);
   }
   .search-wrap {
     width: 150px;
   }
   .search-wrap:focus-within {
-    width: 190px;
+    width: 195px;
   }
   .mode-btn span {
     display: none;
@@ -1499,47 +1520,433 @@ input:focus-visible {
     display: inline;
   }
   .sidebar {
-    width: 272px;
+    width: 280px;
   }
-  .statusbar {
+  .statusbar .coords-wrap {
     display: none;
   }
   .inspector {
     left: 12px;
-    bottom: 12px;
+    bottom: 56px;
     width: calc(100vw - 24px);
     max-width: 360px;
   }
 }
 
 @media (max-width: 640px) {
+  /* Safe-area aware top bar: single clean row */
   .nav-dock {
-    right: 12px;
+    top: max(10px, env(safe-area-inset-top));
+    left: max(10px, env(safe-area-inset-left));
+    right: max(10px, env(safe-area-inset-right));
     max-width: none;
+    z-index: 48;
   }
-  .territory-name {
-    max-width: 105px;
+
+  .nav-bar {
+    height: 46px;
+    padding: 0 5px;
+    gap: 2px;
   }
-  .search-wrap {
+
+  .nav-btn {
+    height: 38px;
+    min-width: 38px;
+  }
+
+  .picker-wrap#territory-picker {
     flex: 1;
+    min-width: 0;
+  }
+
+  .territory-trigger {
+    width: 100%;
+    height: 38px;
+    padding: 0 8px 0 6px;
+    justify-content: space-between;
+  }
+
+  .territory-name {
+    flex: 1;
+    max-width: none;
+    text-align: left;
+  }
+
+  /* Collapsed search icon by default; expands to full-width search bar when open */
+  .nav-btn.mobile-search-trigger {
+    display: inline-flex;
+  }
+
+  .search-wrap {
+    display: none;
     width: auto;
   }
-  .search-wrap:focus-within {
-    width: auto;
+
+  .nav-bar.search-open #btn-toggle-sidebar,
+  .nav-bar.search-open #territory-picker,
+  .nav-bar.search-open .nav-divider,
+  .nav-bar.search-open .mobile-search-trigger {
+    display: none;
   }
+
+  .nav-bar.search-open .search-wrap {
+    display: flex;
+    flex: 1;
+    width: 100%;
+  }
+
+  .nav-bar.search-open .search-wrap:focus-within {
+    width: 100%;
+  }
+
+  .nav-bar.search-open .search-icon,
   .search-kbd {
     display: none;
   }
+
+  .nav-bar.search-open .search-back {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border: none;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .nav-bar.search-open #search-input {
+    height: 38px;
+    padding: 0 36px 0 6px;
+    font-size: 1rem;
+    background: transparent;
+  }
+
+  .search-clear {
+    width: 32px;
+    height: 32px;
+    right: 2px;
+  }
+
+  .search-results {
+    position: fixed;
+    top: calc(max(10px, env(safe-area-inset-top)) + 54px);
+    left: max(10px, env(safe-area-inset-left));
+    right: max(10px, env(safe-area-inset-right));
+    min-width: 0;
+    width: auto;
+    max-height: 55dvh;
+    z-index: 60;
+  }
+
+  .search-item {
+    min-height: 44px;
+    padding: 9px 10px;
+    font-size: 0.9rem;
+  }
+
+  /* Prevent iOS Safari input focus zoom */
+  .popover-search input {
+    font-size: 1rem;
+    min-height: 34px;
+  }
+
+  /* Right vertical utility rail (Satélite, Áudio, Tema) */
   .mode-dock {
-    top: 62px;
-    right: 12px;
+    position: static;
+  }
+
+  .mode-group {
+    position: fixed;
+    top: calc(max(10px, env(safe-area-inset-top)) + 56px);
+    right: max(10px, env(safe-area-inset-right));
+    z-index: 35;
+    flex-direction: column;
+    height: auto;
+    width: 42px;
+    padding: 3px 0;
+    gap: 0;
+  }
+
+  .mode-group .nav-divider {
+    width: 22px;
+    height: 1px;
+    margin: 2px 0;
+  }
+
+  .mode-group .mode-btn {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+  }
+
+  /* Quick return to Brasil moves to bottom-left thumb zone */
+  #btn-back-br {
+    position: fixed;
+    left: max(10px, env(safe-area-inset-left));
+    bottom: max(12px, env(safe-area-inset-bottom));
+    z-index: 34;
+    height: 40px;
+    padding: 0 12px;
+    font-size: 0.84rem;
+  }
+
+  /* Zoom rail sits cleanly below mode-group on right edge */
+  .map-controls {
+    top: calc(max(10px, env(safe-area-inset-top)) + 186px);
+    right: max(10px, env(safe-area-inset-right));
+    z-index: 35;
+  }
+
+  .ctrl-btn {
+    width: 42px;
+    height: 40px;
+  }
+
+  /* Quiet compact scale bar at bottom-center */
+  .statusbar {
+    display: flex;
+    bottom: max(16px, env(safe-area-inset-bottom));
+    height: 30px;
+    padding: 0 9px;
+    gap: 6px;
+    z-index: 25;
+  }
+
+  .statusbar .coords-wrap,
+  .statusbar .compass {
+    display: none;
+  }
+
+  .scale-bar {
+    width: 46px;
+  }
+
+  /* Bottom-right Legenda trigger */
+  .legend-dock {
+    right: max(10px, env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom));
+    z-index: 34;
+  }
+
+  .legend-toggle {
+    height: 40px;
+    padding: 0 12px;
+    font-size: 0.84rem;
+  }
+
+  /* Shared bottom-sheet grab handle */
+  .sheet-handle {
+    display: block;
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--border-panel);
+    margin: 8px auto 2px;
+    flex-shrink: 0;
+  }
+
+  /* Sidebar transforms into a thumb-friendly bottom sheet */
+  .sidebar {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-height: 78dvh;
+    z-index: 50;
+    border-radius: 16px 16px 0 0;
+    border-bottom: none;
+    border-left: none;
+    border-right: none;
+    padding-bottom: env(safe-area-inset-bottom);
+    transform: translateY(0);
+    transition: transform var(--ease-panel), opacity 180ms ease;
+  }
+
+  .sidebar.collapsed {
+    transform: translateY(105%);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .sidebar-header {
+    padding: 8px 16px 12px;
+  }
+
+  .sidebar-scroll {
+    padding: 12px 16px 18px;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .icon-close {
+    width: 36px;
+    height: 36px;
+  }
+
+  .segmented button {
+    min-height: 36px;
+    font-size: 0.82rem;
+  }
+
+  .custom-select-btn {
+    height: 42px;
+    font-size: 0.88rem;
+  }
+
+  .toggle-row {
+    min-height: 42px;
+    padding: 6px 4px;
+    font-size: 0.88rem;
+  }
+
+  .switch {
+    width: 34px;
+    height: 20px;
+  }
+
+  .switch::after {
+    width: 14px;
+    height: 14px;
+  }
+
+  .toggle-row input:checked + .switch::after {
+    transform: translateX(14px);
+  }
+
+  .slider-row.indented {
+    padding-left: 43px;
+  }
+
+  .slider-row input[type="range"] {
+    height: 24px;
+  }
+
+  .btn-primary,
+  .btn-secondary {
+    height: 40px;
+    font-size: 0.86rem;
+  }
+
+  /* Inspector transforms into a clean docked bottom sheet (never overlaps Legenda) */
+  .inspector,
+  .sidebar.collapsed ~ .inspector {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-width: none;
+    z-index: 46;
+    border-radius: 16px 16px 0 0;
+    border-bottom: none;
+    border-left: none;
+    border-right: none;
+    padding: 4px 16px calc(16px + env(safe-area-inset-bottom));
+  }
+
+  .inspector-header {
+    margin-top: 6px;
+  }
+
+  .inspector-body {
+    font-size: 0.86rem;
+    gap: 6px 14px;
+  }
+
+  /* Legend card opens as a bottom sheet */
+  .legend-card {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-height: 72dvh;
+    z-index: 50;
+    border-radius: 16px 16px 0 0;
+    border-bottom: none;
+    border-left: none;
+    border-right: none;
+    padding: 4px 16px calc(18px + env(safe-area-inset-bottom));
+    overscroll-behavior: contain;
+  }
+
+  .legend-sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 0 6px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .legend-sheet-title {
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+
+  /* Popovers anchored cleanly to viewport so they never clip off-screen */
+  .territory-popover {
+    position: fixed;
+    top: calc(max(10px, env(safe-area-inset-top)) + 54px);
+    left: max(10px, env(safe-area-inset-left));
+    right: max(10px, env(safe-area-inset-right));
+    width: auto;
+    z-index: 60;
+  }
+
+  .territory-popover .popover-list {
+    max-height: 58dvh;
+  }
+
+  .pop-item {
+    min-height: 40px;
+    padding: 8px 10px;
+    font-size: 0.88rem;
+  }
+
+  .audio-popover {
+    position: fixed;
+    top: calc(max(10px, env(safe-area-inset-top)) + 56px);
+    right: calc(max(10px, env(safe-area-inset-right)) + 50px);
+    left: auto;
+    width: min(260px, calc(100vw - 72px));
+    z-index: 60;
+  }
+
+  .track-opt {
+    min-height: 38px;
+    font-size: 0.86rem;
+  }
+
+  .tooltip {
+    display: none !important;
+  }
+}
+
+@media (max-width: 400px) {
+  .pop-uf-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 345px) {
+  .statusbar {
+    display: none;
+  }
+}
+
+@media (max-height: 500px) and (max-width: 900px) {
+  .sidebar,
+  .legend-card {
+    max-height: 85dvh;
   }
   .map-controls {
-    top: 112px;
-  }
-  .sidebar {
-    top: 62px;
-    width: min(290px, calc(100vw - 24px));
+    top: auto;
+    bottom: max(58px, calc(env(safe-area-inset-bottom) + 48px));
   }
 }
 

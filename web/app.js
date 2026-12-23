@@ -380,9 +380,27 @@
   // -------------------------------------------------------------------------
   // Projection helpers (Equirectangular scaled by cos(midLat))
   // -------------------------------------------------------------------------
+  function isMobileViewport() {
+    return window.innerWidth <= 640;
+  }
+
+  function updateMobileScrim() {
+    const scrim = document.getElementById("mobile-scrim");
+    if (!scrim) return;
+    if (!isMobileViewport()) {
+      scrim.classList.add("hidden");
+      return;
+    }
+    const sidebarOpen = !state.sidebarCollapsed;
+    const legendOpen = !document.getElementById("legend-body").classList.contains("hidden");
+    const territoryOpen = !document.getElementById("territory-popover").classList.contains("hidden");
+    const audioOpen = !document.getElementById("audio-popover").classList.contains("hidden");
+    scrim.classList.toggle("hidden", !(sidebarOpen || legendOpen || territoryOpen || audioOpen));
+  }
+
   function computeBaseScale() {
-    const padX = window.innerWidth > 900 ? 360 : 40;
-    const padY = 120;
+    const padX = state.width > 960 ? 360 : (state.width <= 640 ? 28 : 48);
+    const padY = state.width <= 640 ? 150 : 120;
     const availW = Math.max(240, state.width - padX);
     const availH = Math.max(240, state.height - padY);
     const spanLon = Math.max(0.2, (state.bounds.maxLon - state.bounds.minLon) * state.cosLat);
@@ -437,6 +455,11 @@
     staticCanvas.height = ph;
     computeBaseScale();
     updateScaleBar();
+    updateMobileScrim();
+    if (!isMobileViewport()) {
+      const nb = document.querySelector(".nav-bar");
+      if (nb) nb.classList.remove("search-open");
+    }
     invalidateStatic();
   }
 
@@ -1507,14 +1530,15 @@
     return (px - cx) ** 2 + (py - cy) ** 2;
   }
 
-  function hitTest(sx, sy) {
+  function hitTest(sx, sy, isTouch = false) {
     const proj = getProjection();
     const { s, sLon, cx, cy, camLon, camLat } = proj;
 
     // 1. Check cities first (inline projection)
     if (state.filters.cidades) {
       let bestCity = null;
-      let bestD2 = 121;
+      const cityRadius = isTouch ? 24 : 11;
+      let bestD2 = cityRadius * cityRadius;
       for (let i = 0; i < state.data.cidades.length; i++) {
         const c = state.data.cidades[i];
         if (!cityMatchesFilter(c)) continue;
@@ -1533,7 +1557,7 @@
     const lon = camLon + (sx - cx) / sLon;
     const lat = camLat - (sy - cy) / s;
     const pxLon = lon * state.cosLat;
-    const padDeg = 10 / s;
+    const padDeg = (isTouch ? 24 : 10) / s;
 
     const checkList = (list, threshPx) => {
       const threshDeg = threshPx / s;
@@ -1566,15 +1590,15 @@
     };
 
     if (state.filters.principais) {
-      const hit = checkList(state.data.principais, 9);
+      const hit = checkList(state.data.principais, isTouch ? 22 : 9);
       if (hit) return { type: "water", item: hit };
     }
     if (state.filters.afluentes) {
-      const hit = checkList(state.data.afluentes, 7);
+      const hit = checkList(state.data.afluentes, isTouch ? 18 : 7);
       if (hit) return { type: "water", item: hit };
     }
     if (state.filters.corregos) {
-      const hit = checkList(state.data.corregos, 6);
+      const hit = checkList(state.data.corregos, isTouch ? 14 : 6);
       if (hit) return { type: "water", item: hit };
     }
 
@@ -1664,6 +1688,21 @@
       insp.classList.add("hidden");
       requestRender();
       return;
+    }
+
+    if (isMobileViewport()) {
+      if (!state.sidebarCollapsed) {
+        state.sidebarCollapsed = true;
+        document.getElementById("sidebar").classList.add("collapsed");
+        document.getElementById("btn-toggle-sidebar").setAttribute("aria-expanded", "false");
+      }
+      const legBody = document.getElementById("legend-body");
+      if (!legBody.classList.contains("hidden")) {
+        legBody.classList.add("hidden");
+        document.getElementById("btn-toggle-legend").setAttribute("aria-expanded", "false");
+      }
+      closeAllPopovers();
+      updateMobileScrim();
     }
 
     btnFocus.classList.remove("hidden");
@@ -1772,6 +1811,7 @@
       if (pop) pop.classList.add("hidden");
       if (btn) btn.setAttribute("aria-expanded", "false");
     }
+    updateMobileScrim();
   }
 
   function renderTerritoryList(query = "") {
@@ -2051,7 +2091,7 @@
       if (touchState && touchState.mode === "pan" && !touchState.moved && e.changedTouches.length === 1) {
         const t = e.changedTouches[0];
         const rect = canvas.getBoundingClientRect();
-        const hit = hitTest(t.clientX - rect.left, t.clientY - rect.top);
+        const hit = hitTest(t.clientX - rect.left, t.clientY - rect.top, true);
         openInspector(hit);
       }
       if (e.touches.length === 0) touchState = null;
@@ -2087,6 +2127,13 @@
       state.sidebarCollapsed = !open;
       document.getElementById("sidebar").classList.toggle("collapsed", !open);
       document.getElementById("btn-toggle-sidebar").setAttribute("aria-expanded", String(open));
+      if (open && isMobileViewport()) {
+        closeAllPopovers();
+        document.getElementById("legend-body").classList.add("hidden");
+        document.getElementById("btn-toggle-legend").setAttribute("aria-expanded", "false");
+        openInspector(null);
+      }
+      updateMobileScrim();
       invalidateStatic();
     };
     document.getElementById("btn-toggle-sidebar").addEventListener("click", () => {
@@ -2097,14 +2144,80 @@
     });
 
     // Legend toggle (collapsed by default)
-    const toggleLegend = () => {
+    const setLegendOpen = (open) => {
       const body = document.getElementById("legend-body");
       const btn = document.getElementById("btn-toggle-legend");
-      const isHidden = body.classList.toggle("hidden");
-      btn.setAttribute("aria-expanded", String(!isHidden));
-      if (!isHidden) drawLocatorInset();
+      body.classList.toggle("hidden", !open);
+      btn.setAttribute("aria-expanded", String(open));
+      if (open) {
+        if (isMobileViewport()) {
+          closeAllPopovers();
+          if (!state.sidebarCollapsed) setSidebarOpen(false);
+          openInspector(null);
+        }
+        drawLocatorInset();
+      }
+      updateMobileScrim();
+    };
+    const toggleLegend = () => {
+      const isHidden = document.getElementById("legend-body").classList.contains("hidden");
+      setLegendOpen(isHidden);
     };
     document.getElementById("btn-toggle-legend").addEventListener("click", toggleLegend);
+    const btnCloseLegend = document.getElementById("btn-close-legend");
+    if (btnCloseLegend) btnCloseLegend.addEventListener("click", () => setLegendOpen(false));
+
+    // Mobile scrim closes open sheets & popovers
+    const mobileScrim = document.getElementById("mobile-scrim");
+    if (mobileScrim) {
+      mobileScrim.addEventListener("click", () => {
+        if (!state.sidebarCollapsed) setSidebarOpen(false);
+        setLegendOpen(false);
+        closeAllPopovers();
+      });
+    }
+
+    // Swipe-down gesture on mobile bottom sheet handles/headers
+    const bindSheetSwipeDown = (el, onDismiss) => {
+      if (!el) return;
+      let startY = null;
+      el.addEventListener("touchstart", (e) => {
+        if (!isMobileViewport() || e.touches.length !== 1) return;
+        const target = e.target;
+        if (!target.closest(".sheet-handle, .sidebar-header, .inspector-header, .legend-sheet-head")) return;
+        startY = e.touches[0].clientY;
+      }, { passive: true });
+      el.addEventListener("touchend", (e) => {
+        if (startY === null || e.changedTouches.length !== 1) return;
+        const dy = e.changedTouches[0].clientY - startY;
+        startY = null;
+        if (dy > 52) onDismiss();
+      }, { passive: true });
+    };
+    bindSheetSwipeDown(document.getElementById("sidebar"), () => setSidebarOpen(false));
+    bindSheetSwipeDown(document.getElementById("inspector"), () => openInspector(null));
+    bindSheetSwipeDown(document.getElementById("legend-body"), () => setLegendOpen(false));
+
+    // Mobile expandable search bar
+    const navBar = document.querySelector(".nav-bar");
+    const btnMobileSearch = document.getElementById("btn-mobile-search");
+    const btnSearchBack = document.getElementById("btn-search-back");
+    const setMobileSearchOpen = (open) => {
+      if (!navBar) return;
+      navBar.classList.toggle("search-open", open);
+      if (btnMobileSearch) btnMobileSearch.setAttribute("aria-expanded", String(open));
+      if (open) {
+        closeAllPopovers();
+        if (isMobileViewport() && !state.sidebarCollapsed) setSidebarOpen(false);
+        if (isMobileViewport()) setLegendOpen(false);
+        setTimeout(() => document.getElementById("search-input").focus(), 10);
+      } else {
+        document.getElementById("search-results").classList.add("hidden");
+        document.getElementById("search-input").blur();
+      }
+    };
+    if (btnMobileSearch) btnMobileSearch.addEventListener("click", () => setMobileSearchOpen(true));
+    if (btnSearchBack) btnSearchBack.addEventListener("click", () => setMobileSearchOpen(false));
 
     // Theme toggle
     document.getElementById("btn-theme").addEventListener("click", () => {
@@ -2129,8 +2242,13 @@
     btnTerritory.addEventListener("click", () => {
       const opening = popTerritory.classList.contains("hidden");
       closeAllPopovers(opening ? "territory-popover" : null);
+      if (opening && isMobileViewport()) {
+        if (!state.sidebarCollapsed) setSidebarOpen(false);
+        setLegendOpen(false);
+      }
       popTerritory.classList.toggle("hidden", !opening);
       btnTerritory.setAttribute("aria-expanded", String(opening));
+      updateMobileScrim();
       if (opening) {
         territorySearch.value = "";
         renderTerritoryList("");
@@ -2176,8 +2294,13 @@
     btnAudioPop.addEventListener("click", () => {
       const opening = popAudio.classList.contains("hidden");
       closeAllPopovers(opening ? "audio-popover" : null);
+      if (opening && isMobileViewport()) {
+        if (!state.sidebarCollapsed) setSidebarOpen(false);
+        setLegendOpen(false);
+      }
       popAudio.classList.toggle("hidden", !opening);
       btnAudioPop.setAttribute("aria-expanded", String(opening));
+      updateMobileScrim();
     });
 
     btnMusic.addEventListener("click", () => {
@@ -2470,6 +2593,7 @@
       searchResults.classList.add("hidden");
       searchInput.value = m.label;
       btnSearchClear.classList.remove("hidden");
+      if (isMobileViewport()) setMobileSearchOpen(false);
       if (m.type === "state") {
         loadScope(m.item.sigla);
       } else if (m.type === "bacia") {
@@ -2593,6 +2717,7 @@
       if (e.key === "Escape") {
         closeAllPopovers();
         searchResults.classList.add("hidden");
+        setMobileSearchOpen(false);
         if (state.selected) openInspector(null);
         return;
       }
