@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="river-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7dd3fc"/>
+      <stop offset="55%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#0ea5e9"/>
+    </linearGradient>
+    <linearGradient id="bg-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#11222c"/>
+      <stop offset="100%" stop-color="#0a1318"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Cartographic dark badge -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg-grad)" stroke="#234150" stroke-width="2"/>
+
+  <!-- Subtle tributary joining main channel -->
+  <path d="M16 15 C20 22, 26 24, 33 27" fill="none" stroke="#7dd3fc" stroke-width="3.6" stroke-linecap="round" opacity="0.82"/>
+
+  <!-- Meandering main river (narrower upstream, wider downstream) -->
+  <path d="M46 11 C40 17, 41 24, 32 28 C21 33, 18 40, 29 46 C36 50, 34 54, 24 56" fill="none" stroke="url(#river-grad)" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Subtle current highlight along river centerline -->
+  <path d="M45 12 C40 17, 41 24, 32 28 C22 33, 19 40, 29 46" fill="none" stroke="#e0f7ff" stroke-width="1.8" stroke-linecap="round" opacity="0.72"/>
+</svg>

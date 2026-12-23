@@ -2757,7 +2757,7 @@
     if (titleEl) {
       titleEl.textContent = scopeName;
     }
-    document.title = `Atlas Hidrográfico — ${scopeName}`;
+    document.title = scope === "BR" ? "Rios Brasil" : `Rios Brasil — ${scopeName}`;
 
     const codeEl = document.getElementById("territory-code");
     const nameEl = document.getElementById("territory-name");
