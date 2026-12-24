@@ -93,41 +93,49 @@
     return `rgba(${r}, ${g}, ${b}, ${alpha})`;
   }
 
+  const _regionStyleCache = { dark: Object.create(null), light: Object.create(null) };
+
   function getRegionStyle(regName, theme) {
-    const T = THEMES[theme];
     const key = (regName || "").toLowerCase().trim();
+    const cache = _regionStyleCache[theme];
+    if (cache && cache[key]) return cache[key];
+    const T = THEMES[theme];
+    let res;
     if (key === "paraguai") {
-      return {
+      res = {
         main: T.paraguaiMain, afl: T.paraguaiAfl, cor: T.paraguaiCor,
         glow: T.paraguaiGlow, particle: T.paraguaiParticle,
         fill: T.baciaParaguaiFill, label: T.riverLabelParaguai,
       };
-    }
-    if (key === "paraná" || key === "parana") {
-      return {
+    } else if (key === "paraná" || key === "parana") {
+      res = {
         main: T.paranaMain, afl: T.paranaAfl, cor: T.paranaCor,
         glow: T.paranaGlow, particle: T.paranaParticle,
         fill: T.baciaParanaFill, label: T.riverLabelParana,
       };
+    } else {
+      const entry = REGION_COLOR_HEX[key];
+      if (entry) {
+        const base = theme === "dark" ? entry.dark : entry.light;
+        res = {
+          main: base,
+          afl: hexToRgba(base, theme === "dark" ? 0.8 : 0.72),
+          cor: hexToRgba(base, theme === "dark" ? 0.42 : 0.36),
+          glow: hexToRgba(base, theme === "dark" ? 0.42 : 0.22),
+          particle: theme === "dark" ? entry.particleDark : "#ffffff",
+          fill: hexToRgba(base, theme === "dark" ? 0.065 : 0.045),
+          label: theme === "dark" ? entry.labelDark : entry.labelLight,
+        };
+      } else {
+        res = {
+          main: T.paranaMain, afl: T.paranaAfl, cor: T.paranaCor,
+          glow: T.paranaGlow, particle: T.paranaParticle,
+          fill: T.baciaParanaFill, label: T.riverLabelParana,
+        };
+      }
     }
-    const entry = REGION_COLOR_HEX[key];
-    if (entry) {
-      const base = theme === "dark" ? entry.dark : entry.light;
-      return {
-        main: base,
-        afl: hexToRgba(base, theme === "dark" ? 0.8 : 0.72),
-        cor: hexToRgba(base, theme === "dark" ? 0.42 : 0.36),
-        glow: hexToRgba(base, theme === "dark" ? 0.42 : 0.22),
-        particle: theme === "dark" ? entry.particleDark : "#ffffff",
-        fill: hexToRgba(base, theme === "dark" ? 0.065 : 0.045),
-        label: theme === "dark" ? entry.labelDark : entry.labelLight,
-      };
-    }
-    return {
-      main: T.paranaMain, afl: T.paranaAfl, cor: T.paranaCor,
-      glow: T.paranaGlow, particle: T.paranaParticle,
-      fill: T.baciaParanaFill, label: T.riverLabelParana,
-    };
+    if (cache) cache[key] = res;
+    return res;
   }
 
   const THEMES = {
@@ -270,6 +278,17 @@
     rafId: null,
     renderPending: false,
     staticDirty: true,
+    staticOverscan: 0.12,
+    staticPadX: 0,
+    staticPadY: 0,
+    staticW: window.innerWidth,
+    staticH: window.innerHeight,
+    staticSnap: null,
+    isInteracting: false,
+    interactTimer: null,
+    _baciasNeedClip: false,
+    _lastRenderMs: 0,
+    _lastParticleTime: 0,
     sidebarCollapsed: false,
     lastHitTestTime: 0,
   };
@@ -277,7 +296,7 @@
   // DOM elements
   const canvas = document.getElementById("map-canvas");
   const ctx = canvas.getContext("2d", { alpha: false });
-  // Offscreen static map cache (redrawn only on pan/zoom/filter/theme/tile-load)
+  // Offscreen static map cache with adaptive overscan margin (redrawn on settle/filter/theme/tile-load)
   const staticCanvas = document.createElement("canvas");
   const sctx = staticCanvas.getContext("2d", { alpha: false });
   const tooltip = document.getElementById("tooltip");
@@ -286,9 +305,50 @@
   const locatorCtx = locatorCanvas.getContext("2d");
   const audio = new window.HydroAudioEngine();
 
+  const _textWidthCache = new Map();
+  function getTextWidth(targetCtx, font, text) {
+    const key = font + "\0" + text;
+    let w = _textWidthCache.get(key);
+    if (w !== undefined) return w;
+    targetCtx.font = font;
+    w = targetCtx.measureText(text).width;
+    if (_textWidthCache.size > 4000) _textWidthCache.clear();
+    _textWidthCache.set(key, w);
+    return w;
+  }
+
   function invalidateStatic() {
     state.staticDirty = true;
     requestRender();
+  }
+
+  function markInteracting(debounceMs = 100) {
+    state.isInteracting = true;
+    if (state.interactTimer !== null) {
+      clearTimeout(state.interactTimer);
+    }
+    state.interactTimer = setTimeout(() => {
+      state.isInteracting = false;
+      state.interactTimer = null;
+      invalidateStatic();
+    }, debounceMs);
+    requestRender();
+  }
+
+  function exceedsFarDragOverscan() {
+    const snap = state.staticSnap;
+    if (!snap || snap.zoom !== state.camera.zoom) return false;
+    const proj = getProjection();
+    const newSnapCx = proj.cx + (snap.lon - proj.camLon) * proj.sLon;
+    const newSnapCy = proj.cy - (snap.lat - proj.camLat) * proj.s;
+    const dx = newSnapCx - (snap.cx + snap.padX);
+    const dy = newSnapCy - (snap.cy + snap.padY);
+    const dw = snap.staticW;
+    const dh = snap.staticH;
+    // Only refresh mid-drag if the user has dragged far beyond overscan (> 45% of viewport exposed)
+    const maxBlankX = state.width * 0.45;
+    const maxBlankY = state.height * 0.45;
+    return dx > maxBlankX || dy > maxBlankY || dx + dw < state.width - maxBlankX || dy + dh < state.height - maxBlankY;
   }
 
   // -------------------------------------------------------------------------
@@ -321,7 +381,12 @@
     entry.img.crossOrigin = "anonymous";
     entry.img.onload = () => {
       entry.loaded = true;
-      if (state.filters.satelite) invalidateStatic();
+      if (state.filters.satelite) {
+        state.staticDirty = true;
+        if (!state.isInteracting && !state.camera.animating) {
+          requestRender();
+        }
+      }
     };
     entry.img.onerror = () => {
       entry.error = true;
@@ -444,19 +509,30 @@
   function resize() {
     state.width = window.innerWidth;
     state.height = window.innerHeight;
-    state.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const mobile = isMobileViewport();
+    state.dpr = Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 1.5);
     const pw = Math.floor(state.width * state.dpr);
     const ph = Math.floor(state.height * state.dpr);
     canvas.width = pw;
     canvas.height = ph;
     canvas.style.width = state.width + "px";
     canvas.style.height = state.height + "px";
-    staticCanvas.width = pw;
-    staticCanvas.height = ph;
+
+    // Adaptive overscan static canvas (8% mobile / 12% desktop per side)
+    const overscanRatio = mobile ? 0.08 : 0.12;
+    state.staticOverscan = overscanRatio;
+    state.staticPadX = Math.round(state.width * overscanRatio);
+    state.staticPadY = Math.round(state.height * overscanRatio);
+    state.staticW = state.width + state.staticPadX * 2;
+    state.staticH = state.height + state.staticPadY * 2;
+    staticCanvas.width = Math.floor(state.staticW * state.dpr);
+    staticCanvas.height = Math.floor(state.staticH * state.dpr);
+    state.staticSnap = null;
+
     computeBaseScale();
     updateScaleBar();
     updateMobileScrim();
-    if (!isMobileViewport()) {
+    if (!mobile) {
       const nb = document.querySelector(".nav-bar");
       if (nb) nb.classList.remove("search-open");
     }
@@ -477,42 +553,140 @@
     "Rio das Mortes", "Rio Ivaí", "Rio Itapecuru", "Rio Iriri",
   ]);
 
-  function prepareWatercourses(list) {
-    for (const f of list) {
+  function preparePolygonObj(obj) {
+    if (!obj || !obj.rings || !obj.rings.length) return;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    const rings = obj.rings;
+    const flatRings = new Array(rings.length);
+    const ringBboxes = new Float32Array(rings.length * 4);
+    for (let ri = 0; ri < rings.length; ri++) {
+      const ring = rings[ri];
+      const len = ring.length;
+      const flat = new Float32Array(len * 2);
+      let rMinX = Infinity, rMinY = Infinity, rMaxX = -Infinity, rMaxY = -Infinity;
+      for (let i = 0; i < len; i++) {
+        const x = ring[i][0];
+        const y = ring[i][1];
+        flat[i * 2] = x;
+        flat[i * 2 + 1] = y;
+        if (x < rMinX) rMinX = x;
+        if (x > rMaxX) rMaxX = x;
+        if (y < rMinY) rMinY = y;
+        if (y > rMaxY) rMaxY = y;
+      }
+      flatRings[ri] = flat;
+      ringBboxes[ri * 4] = rMinX;
+      ringBboxes[ri * 4 + 1] = rMinY;
+      ringBboxes[ri * 4 + 2] = rMaxX;
+      ringBboxes[ri * 4 + 3] = rMaxY;
+      if (rMinX < minX) minX = rMinX;
+      if (rMaxX > maxX) maxX = rMaxX;
+      if (rMinY < minY) minY = rMinY;
+      if (rMaxY > maxY) maxY = rMaxY;
+    }
+    obj._flatRings = flatRings;
+    obj._ringBboxes = ringBboxes;
+    obj._bbox = [minX, minY, maxX, maxY];
+    // Free nested JS arrays to reduce heap pressure
+    obj.rings = null;
+  }
+
+  function preparePolygonList(list) {
+    if (!Array.isArray(list)) return;
+    for (let i = 0; i < list.length; i++) {
+      preparePolygonObj(list[i]);
+    }
+  }
+
+  function prepareWatercourses(list, needsCum = true) {
+    const cosLat = state.cosLat;
+    for (let fi = 0; fi < list.length; fi++) {
+      const f = list[fi];
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      let longestLine = f.l[0];
+      let longestFlat = null;
       let maxPts = 0;
       let maxLineDeg = 0;
-      const lineMeta = [];
-      for (const line of f.l) {
-        if (line.length > maxPts) {
-          maxPts = line.length;
-          longestLine = line;
-        }
-        const cum = [0];
-        let total = 0;
-        for (let i = 0; i < line.length; i++) {
-          const [x, y] = line[i];
-          if (x < minX) minX = x;
-          if (x > maxX) maxX = x;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
-          if (i > 0) {
-            const dx = (x - line[i - 1][0]) * state.cosLat;
-            const dy = y - line[i - 1][1];
-            total += Math.hypot(dx, dy);
-            cum.push(total);
+      const rawLines = f.l;
+      const nLines = rawLines ? rawLines.length : 0;
+      const flatLines = new Array(nLines);
+      const lineBboxes = needsCum ? new Float32Array(nLines * 4) : null;
+      const lineMeta = needsCum ? new Array(nLines) : null;
+
+      for (let li = 0; li < nLines; li++) {
+        const line = rawLines[li];
+        const len = line.length;
+        const flat = new Float32Array(len * 2);
+        let lMinX = Infinity, lMinY = Infinity, lMaxX = -Infinity, lMaxY = -Infinity;
+
+        if (needsCum) {
+          const cum = new Float32Array(len);
+          let total = 0;
+          let prevX = 0, prevY = 0;
+          for (let i = 0; i < len; i++) {
+            const x = line[i][0];
+            const y = line[i][1];
+            flat[i * 2] = x;
+            flat[i * 2 + 1] = y;
+            if (x < lMinX) lMinX = x;
+            if (x > lMaxX) lMaxX = x;
+            if (y < lMinY) lMinY = y;
+            if (y > lMaxY) lMaxY = y;
+            if (i > 0) {
+              const dx = (x - prevX) * cosLat;
+              const dy = y - prevY;
+              total += Math.sqrt(dx * dx + dy * dy);
+              cum[i] = total;
+            }
+            prevX = x;
+            prevY = y;
+          }
+          lineBboxes[li * 4] = lMinX;
+          lineBboxes[li * 4 + 1] = lMinY;
+          lineBboxes[li * 4 + 2] = lMaxX;
+          lineBboxes[li * 4 + 3] = lMaxY;
+          if (total > maxLineDeg) maxLineDeg = total;
+          lineMeta[li] = { cum, total };
+        } else {
+          for (let i = 0; i < len; i++) {
+            const x = line[i][0];
+            const y = line[i][1];
+            flat[i * 2] = x;
+            flat[i * 2 + 1] = y;
+            if (x < lMinX) lMinX = x;
+            if (x > lMaxX) lMaxX = x;
+            if (y < lMinY) lMinY = y;
+            if (y > lMaxY) lMaxY = y;
           }
         }
-        if (total > maxLineDeg) maxLineDeg = total;
-        lineMeta.push({ cum, total });
+
+        flatLines[li] = flat;
+        if (lMinX < minX) minX = lMinX;
+        if (lMaxX > maxX) maxX = lMaxX;
+        if (lMinY < minY) minY = lMinY;
+        if (lMaxY > maxY) maxY = lMaxY;
+        if (len > maxPts) {
+          maxPts = len;
+          longestFlat = flat;
+        }
       }
+
+      f._flatLines = flatLines;
+      f._lineBboxes = lineBboxes;
       f._bbox = [minX, minY, maxX, maxY];
+      f._spanLon = isFinite(minX) ? (maxX - minX) * cosLat : 0;
+      f._spanLat = isFinite(minY) ? (maxY - minY) : 0;
       f._meta = lineMeta;
-      f._maxLineDeg = maxLineDeg;
+      f._maxLineDeg = needsCum ? maxLineDeg : Math.max(f._spanLon, f._spanLat);
       f._isIconic = ICONIC_RIVERS.has(f.n) && (state.scope !== "BR" || (f.km || 0) >= 350);
-      f._rank = (f._isIconic ? 10000 : 0) + maxLineDeg * 500 + (f.km || 0);
-      f._labelPt = longestLine[Math.floor(longestLine.length * 0.5)];
+      f._rank = (f._isIconic ? 10000 : 0) + f._maxLineDeg * 500 + (f.km || 0);
+      if (longestFlat && longestFlat.length >= 2) {
+        const midIdx = Math.floor((longestFlat.length >> 1) * 0.5) * 2;
+        f._labelPt = [longestFlat[midIdx], longestFlat[midIdx + 1]];
+      } else {
+        f._labelPt = isFinite(minX) ? [minX, minY] : [0, 0];
+      }
+      // Free nested JS arrays to reduce heap pressure
+      f.l = null;
     }
   }
 
@@ -565,19 +739,56 @@
   // -------------------------------------------------------------------------
   // Rendering (Offscreen Static Cache + Batched 60 FPS Dynamic Overlay)
   // -------------------------------------------------------------------------
-  function drawRings(targetCtx, rings, proj, fillStyle, strokeStyle, lineWidth, dash) {
+  function appendFlatRings(targetCtx, obj, proj, minStepPx, vMinLon, vMaxLon, vMinLat, vMaxLat, minSpanDeg) {
+    const flatRings = obj._flatRings;
+    if (!flatRings || !flatRings.length) return false;
+    const ob = obj._bbox;
+    if (ob && (ob[2] < vMinLon || ob[0] > vMaxLon || ob[3] < vMinLat || ob[1] > vMaxLat)) return false;
     const { s, sLon, cx, cy, camLon, camLat } = proj;
-    targetCtx.beginPath();
-    for (let ri = 0; ri < rings.length; ri++) {
-      const ring = rings[ri];
-      for (let i = 0; i < ring.length; i++) {
-        const x = cx + (ring[i][0] - camLon) * sLon;
-        const y = cy - (ring[i][1] - camLat) * s;
-        if (i === 0) targetCtx.moveTo(x, y);
-        else targetCtx.lineTo(x, y);
+    const minStep2 = minStepPx * minStepPx;
+    const rBboxes = obj._ringBboxes;
+    const cosLat = state.cosLat;
+    let drew = false;
+
+    for (let ri = 0; ri < flatRings.length; ri++) {
+      if (rBboxes) {
+        const bi = ri * 4;
+        const rMinX = rBboxes[bi], rMinY = rBboxes[bi + 1], rMaxX = rBboxes[bi + 2], rMaxY = rBboxes[bi + 3];
+        if (rMaxX < vMinLon || rMinX > vMaxLon || rMaxY < vMinLat || rMinY > vMaxLat) continue;
+        if (minSpanDeg > 0 && (rMaxX - rMinX) * cosLat < minSpanDeg && (rMaxY - rMinY) < minSpanDeg) continue;
+      }
+      const flat = flatRings[ri];
+      const len = flat.length;
+      if (len < 6) continue;
+      let lastX = cx + (flat[0] - camLon) * sLon;
+      let lastY = cy - (flat[1] - camLat) * s;
+      targetCtx.moveTo(lastX, lastY);
+      if (minStep2 > 0) {
+        for (let i = 2; i < len; i += 2) {
+          const x = cx + (flat[i] - camLon) * sLon;
+          const y = cy - (flat[i + 1] - camLat) * s;
+          const dx = x - lastX;
+          const dy = y - lastY;
+          if (i === len - 2 || dx * dx + dy * dy >= minStep2) {
+            targetCtx.lineTo(x, y);
+            lastX = x;
+            lastY = y;
+          }
+        }
+      } else {
+        for (let i = 2; i < len; i += 2) {
+          targetCtx.lineTo(cx + (flat[i] - camLon) * sLon, cy - (flat[i + 1] - camLat) * s);
+        }
       }
       targetCtx.closePath();
+      drew = true;
     }
+    return drew;
+  }
+
+  function drawRings(targetCtx, obj, proj, fillStyle, strokeStyle, lineWidth, dash, minStepPx = 0, vMinLon = -1e9, vMaxLon = 1e9, vMinLat = -1e9, vMaxLat = 1e9) {
+    targetCtx.beginPath();
+    if (!appendFlatRings(targetCtx, obj, proj, minStepPx, vMinLon, vMaxLon, vMinLat, vMaxLat, 0)) return;
     if (fillStyle) {
       targetCtx.fillStyle = fillStyle;
       targetCtx.fill();
@@ -596,17 +807,20 @@
     const minStep2 = minStepPx * minStepPx;
     targetCtx.beginPath();
     for (let fi = 0; fi < list.length; fi++) {
-      const lines = list[fi].l;
-      for (let li = 0; li < lines.length; li++) {
-        const line = lines[li];
-        const len = line.length;
-        let lastX = cx + (line[0][0] - camLon) * sLon;
-        let lastY = cy - (line[0][1] - camLat) * s;
+      const flatLines = list[fi]._flatLines;
+      for (let li = 0; li < flatLines.length; li++) {
+        const flat = flatLines[li];
+        const len = flat.length;
+        if (len < 4) continue;
+        let lastX = cx + (flat[0] - camLon) * sLon;
+        let lastY = cy - (flat[1] - camLat) * s;
         targetCtx.moveTo(lastX, lastY);
-        for (let i = 1; i < len; i++) {
-          const x = cx + (line[i][0] - camLon) * sLon;
-          const y = cy - (line[i][1] - camLat) * s;
-          if (i === len - 1 || (x - lastX) * (x - lastX) + (y - lastY) * (y - lastY) >= minStep2) {
+        for (let i = 2; i < len; i += 2) {
+          const x = cx + (flat[i] - camLon) * sLon;
+          const y = cy - (flat[i + 1] - camLat) * s;
+          const dx = x - lastX;
+          const dy = y - lastY;
+          if (i === len - 2 || dx * dx + dy * dy >= minStep2) {
             targetCtx.lineTo(x, y);
             lastX = x;
             lastY = y;
@@ -616,8 +830,8 @@
     }
   }
 
-  function traceSubLine(targetCtx, line, cum, d0, d1, proj) {
-    if (d1 <= d0) return;
+  function traceSubLine(targetCtx, flat, cum, d0, d1, proj, outHead) {
+    if (d1 <= d0) return false;
     const { s, sLon, cx, cy, camLon, camLat } = proj;
     const lastIdx = cum.length - 1;
 
@@ -630,27 +844,37 @@
     }
     let segLen = cum[hi] - cum[lo];
     let t = segLen > 1e-9 ? (d0 - cum[lo]) / segLen : 0;
-    let lon = line[lo][0] + (line[hi][0] - line[lo][0]) * t;
-    let lat = line[lo][1] + (line[hi][1] - line[lo][1]) * t;
+    const lo2 = lo * 2, hi2 = hi * 2;
+    let lon = flat[lo2] + (flat[hi2] - flat[lo2]) * t;
+    let lat = flat[lo2 + 1] + (flat[hi2 + 1] - flat[lo2 + 1]) * t;
     targetCtx.moveTo(cx + (lon - camLon) * sLon, cy - (lat - camLat) * s);
 
-    // Follow every actual river vertex up to d1
+    // Follow actual river vertices up to d1
     let idx = hi;
     while (idx < lastIdx && cum[idx] < d1) {
-      targetCtx.lineTo(cx + (line[idx][0] - camLon) * sLon, cy - (line[idx][1] - camLat) * s);
+      const i2 = idx * 2;
+      targetCtx.lineTo(cx + (flat[i2] - camLon) * sLon, cy - (flat[i2 + 1] - camLat) * s);
       idx++;
     }
 
     // Interpolate exact end point at d1
     const prev = idx - 1;
+    const prev2 = prev * 2, idx2 = idx * 2;
     segLen = cum[idx] - cum[prev];
     t = segLen > 1e-9 ? Math.min(1, (d1 - cum[prev]) / segLen) : 1;
-    lon = line[prev][0] + (line[idx][0] - line[prev][0]) * t;
-    lat = line[prev][1] + (line[idx][1] - line[prev][1]) * t;
-    targetCtx.lineTo(cx + (lon - camLon) * sLon, cy - (lat - camLat) * s);
+    lon = flat[prev2] + (flat[idx2] - flat[prev2]) * t;
+    lat = flat[prev2 + 1] + (flat[idx2 + 1] - flat[prev2 + 1]) * t;
+    const endSx = cx + (lon - camLon) * sLon;
+    const endSy = cy - (lat - camLat) * s;
+    targetCtx.lineTo(endSx, endSy);
+    if (outHead) {
+      outHead[0] = endSx;
+      outHead[1] = endSy;
+    }
+    return true;
   }
 
-  function getPointAlongLine(line, cum, dist) {
+  function getPointAlongLine(flat, cum, dist) {
     let lo = 0, hi = cum.length - 1;
     while (lo < hi - 1) {
       const mid = (lo + hi) >> 1;
@@ -659,10 +883,11 @@
     }
     const segLen = cum[hi] - cum[lo];
     const t = segLen > 1e-9 ? (dist - cum[lo]) / segLen : 0;
-    const x = line[lo][0] + (line[hi][0] - line[lo][0]) * t;
-    const y = line[lo][1] + (line[hi][1] - line[lo][1]) * t;
-    const dx = (line[hi][0] - line[lo][0]) * state.cosLat;
-    const dy = -(line[hi][1] - line[lo][1]);
+    const lo2 = lo * 2, hi2 = hi * 2;
+    const x = flat[lo2] + (flat[hi2] - flat[lo2]) * t;
+    const y = flat[lo2 + 1] + (flat[hi2 + 1] - flat[lo2 + 1]) * t;
+    const dx = (flat[hi2] - flat[lo2]) * state.cosLat;
+    const dy = -(flat[hi2 + 1] - flat[lo2 + 1]);
     return [x, y, Math.atan2(dy, dx)];
   }
 
@@ -682,23 +907,28 @@
     const zoom = state.camera.zoom;
     const proj = getProjection();
     const { s, sLon, cx, cy, camLon, camLat } = proj;
+    const padX = state.staticPadX;
+    const padY = state.staticPadY;
+    const padXDev = Math.floor(padX * state.dpr);
+    const padYDev = Math.floor(padY * state.dpr);
 
     sctx.save();
-    sctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+    // Exact device-pixel aligned overscan transform matching settled 1:1 blit
+    sctx.setTransform(state.dpr, 0, 0, state.dpr, padXDev, padYDev);
 
-    // Background
+    // Background (covers full overscan canvas)
     sctx.fillStyle = T.bg;
-    sctx.fillRect(0, 0, state.width, state.height);
+    sctx.fillRect(-padX, -padY, state.staticW, state.staticH);
 
-    // Viewport geographic bounds for fast culling & satellite tiles
-    const [vMinLon, vMaxLat] = screenToLonLat(-40, -40);
-    const [vMaxLon, vMinLat] = screenToLonLat(state.width + 40, state.height + 40);
+    // Viewport geographic bounds covering full overscan area for seamless pan culling
+    const [vMinLon, vMaxLat] = screenToLonLat(-padX - 40, -padY - 40);
+    const [vMaxLon, vMinLat] = screenToLonLat(state.width + padX + 40, state.height + padY + 40);
 
     // 0. Optional Satellite Imagery Layer (Esri World Imagery)
     if (state.filters.satelite) {
       drawSatelliteLayer(sctx, vMinLon, vMaxLon, vMinLat, vMaxLat);
       sctx.fillStyle = state.theme === "dark" ? "rgba(5, 14, 24, 0.28)" : "rgba(255, 255, 255, 0.12)";
-      sctx.fillRect(0, 0, state.width, state.height);
+      sctx.fillRect(-padX, -padY, state.staticW, state.staticH);
     }
 
     // Subtle lat/lon graticule adapted to active territory
@@ -723,86 +953,156 @@
     }
     sctx.stroke();
 
-    // 1. State Silhouette OR All 27 Brazilian States (in BR mode)
+    const polyMinStep = zoom < 1.6 ? 1.8 : 0.9;
+
+    // 1. State Silhouette OR All 27 Brazilian States (batched into 1 fill + 1 stroke)
     const terrFill = state.filters.satelite ? null : T.msFill;
     const terrBorder = state.filters.satelite ? "rgba(255, 255, 255, 0.82)" : T.msBorder;
     if (state.data.estados && state.data.estados.length) {
-      for (const est of state.data.estados) {
-        drawRings(sctx, est.rings, proj, terrFill, terrBorder, state.filters.satelite ? 1.5 : 1.1);
+      sctx.beginPath();
+      let anyEst = false;
+      for (let i = 0; i < state.data.estados.length; i++) {
+        if (appendFlatRings(sctx, state.data.estados[i], proj, polyMinStep, vMinLon, vMaxLon, vMinLat, vMaxLat, 0)) {
+          anyEst = true;
+        }
+      }
+      if (anyEst) {
+        if (terrFill) { sctx.fillStyle = terrFill; sctx.fill(); }
+        if (terrBorder) { sctx.strokeStyle = terrBorder; sctx.lineWidth = state.filters.satelite ? 1.5 : 1.1; sctx.stroke(); }
       }
     } else if (state.data.boundary) {
-      drawRings(sctx, state.data.boundary.rings, proj, terrFill, terrBorder, state.filters.satelite ? 2.2 : 1.8);
+      drawRings(sctx, state.data.boundary, proj, terrFill, terrBorder, state.filters.satelite ? 2.2 : 1.8, null, polyMinStep, vMinLon, vMaxLon, vMinLat, vMaxLat);
     }
 
     // 2. Hydrogeology / Aquifers
     if (state.filters.hidrogeo && state.data.hidrogeo.length) {
-      for (const h of state.data.hidrogeo) {
+      for (let i = 0; i < state.data.hidrogeo.length; i++) {
+        const h = state.data.hidrogeo[i];
         const col = AQUIFER_COLORS[h.nome] || "rgba(148,163,184,0.22)";
-        drawRings(sctx, h.rings, proj, col, null, 0);
+        drawRings(sctx, h, proj, col, null, 0, null, polyMinStep, vMinLon, vMaxLon, vMinLat, vMaxLat);
       }
     }
 
-    // 3. Sub-basins / Hydrographic Regions (clipped to state boundary in UF mode)
-    const clipToBoundary = !!(state.data.boundary && (!state.data.estados || !state.data.estados.length));
-    if (clipToBoundary) {
-      sctx.save();
-      sctx.beginPath();
-      const bRings = state.data.boundary.rings;
-      for (let ri = 0; ri < bRings.length; ri++) {
-        const ring = bRings[ri];
-        for (let i = 0; i < ring.length; i++) {
-          const x = cx + (ring[i][0] - camLon) * sLon;
-          const y = cy - (ring[i][1] - camLat) * s;
-          if (i === 0) sctx.moveTo(x, y);
-          else sctx.lineTo(x, y);
-        }
-        sctx.closePath();
+    // 3. Sub-basins / Hydrographic Regions (batched + simplified clip only when bacias exceed boundary)
+    if (state.data.bacias.length) {
+      const clipToBoundary = state._baciasNeedClip && state.data.boundary;
+      if (clipToBoundary) {
+        sctx.save();
+        sctx.beginPath();
+        appendFlatRings(sctx, state.data.boundary, proj, 3.0, vMinLon, vMaxLon, vMinLat, vMaxLat, 0);
+        sctx.clip();
       }
-      sctx.clip();
-    }
-    for (const b of state.data.bacias) {
-      const isRegMatch = state.filters.regiao === "all" || b.regiao === state.filters.regiao;
-      const isBaciaMatch = state.filters.baciaNo === "all" || String(b.no) === String(state.filters.baciaNo);
-      const active = isRegMatch && isBaciaMatch;
-      const rStyle = getRegionStyle(b.regiao, state.theme);
-      const fill = active ? rStyle.fill : null;
-      const stroke = state.filters.baciasBorders
-        ? (active && state.filters.baciaNo !== "all" ? rStyle.main : T.baciaBorder)
-        : null;
-      const lw = active && state.filters.baciaNo !== "all" ? 2.2 : 1;
-      drawRings(sctx, b.rings, proj, fill, stroke, lw, active && state.filters.baciaNo !== "all" ? null : [4, 4]);
-    }
-    if (clipToBoundary) {
-      sctx.restore();
+      const fillBuckets = new Map();
+      const dashedBacias = [];
+      const activeBacias = [];
+      for (let i = 0; i < state.data.bacias.length; i++) {
+        const b = state.data.bacias[i];
+        const bb = b._bbox;
+        if (bb && (bb[2] < vMinLon || bb[0] > vMaxLon || bb[3] < vMinLat || bb[1] > vMaxLat)) continue;
+        const isRegMatch = state.filters.regiao === "all" || b.regiao === state.filters.regiao;
+        const isBaciaMatch = state.filters.baciaNo === "all" || String(b.no) === String(state.filters.baciaNo);
+        const active = isRegMatch && isBaciaMatch;
+        if (active) {
+          const fillCol = getRegionStyle(b.regiao, state.theme).fill;
+          if (fillCol) {
+            if (!fillBuckets.has(fillCol)) fillBuckets.set(fillCol, []);
+            fillBuckets.get(fillCol).push(b);
+          }
+        }
+        if (state.filters.baciasBorders) {
+          if (active && state.filters.baciaNo !== "all") activeBacias.push(b);
+          else dashedBacias.push(b);
+        }
+      }
+      for (const [fillCol, arr] of fillBuckets.entries()) {
+        sctx.beginPath();
+        let any = false;
+        for (let i = 0; i < arr.length; i++) {
+          if (appendFlatRings(sctx, arr[i], proj, polyMinStep, vMinLon, vMaxLon, vMinLat, vMaxLat, 0)) any = true;
+        }
+        if (any) {
+          sctx.fillStyle = fillCol;
+          sctx.fill();
+        }
+      }
+      if (dashedBacias.length) {
+        sctx.beginPath();
+        let any = false;
+        for (let i = 0; i < dashedBacias.length; i++) {
+          if (appendFlatRings(sctx, dashedBacias[i], proj, polyMinStep, vMinLon, vMaxLon, vMinLat, vMaxLat, 0)) any = true;
+        }
+        if (any) {
+          sctx.strokeStyle = T.baciaBorder;
+          sctx.lineWidth = 1;
+          sctx.setLineDash([4, 4]);
+          sctx.stroke();
+          sctx.setLineDash([]);
+        }
+      }
+      for (let i = 0; i < activeBacias.length; i++) {
+        const b = activeBacias[i];
+        drawRings(sctx, b, proj, null, getRegionStyle(b.regiao, state.theme).main, 2.2, null, polyMinStep, vMinLon, vMaxLon, vMinLat, vMaxLat);
+      }
+      if (clipToBoundary) {
+        sctx.restore();
+      }
     }
 
     // 4. Pantanal / Flooded Areas
     if (state.filters.pantanal && state.data.pantanal) {
-      drawRings(sctx, state.data.pantanal.rings, proj, T.pantanalFill, T.pantanalStroke, 0.7);
+      drawRings(sctx, state.data.pantanal, proj, T.pantanalFill, T.pantanalStroke, 0.7, null, polyMinStep, vMinLon, vMaxLon, vMinLat, vMaxLat);
     }
 
-    // 5. Water bodies (Massas d'Água)
+    // 5. Water bodies (Massas d'Água) — Chunked Batches (64/batch) + Viewport & Sub-pixel Culling + Zoom-gated Stroke
     if (state.filters.massas && state.data.massas.length) {
-      for (const m of state.data.massas) {
-        drawRings(sctx, m.rings, proj, T.massaFill, T.massaStroke, 0.8);
+      const massaMinStep = zoom < 1.5 ? 2.4 : (zoom < 3 ? 1.2 : 0.7);
+      const minMassaSpanDeg = (zoom < 1.5 ? 1.8 : 0.9) / s;
+      const strokeMassas = zoom >= 1.8;
+      sctx.fillStyle = T.massaFill;
+      if (strokeMassas) {
+        sctx.strokeStyle = T.massaStroke;
+        sctx.lineWidth = 0.8;
+        sctx.lineJoin = "miter";
+        sctx.miterLimit = 2;
+      }
+      const CHUNK = 64;
+      let batchCount = 0;
+      sctx.beginPath();
+      for (let i = 0; i < state.data.massas.length; i++) {
+        const m = state.data.massas[i];
+        if (appendFlatRings(sctx, m, proj, massaMinStep, vMinLon, vMaxLon, vMinLat, vMaxLat, minMassaSpanDeg)) {
+          batchCount++;
+          if (batchCount >= CHUNK) {
+            sctx.fill();
+            if (strokeMassas) sctx.stroke();
+            sctx.beginPath();
+            batchCount = 0;
+          }
+        }
+      }
+      if (batchCount > 0) {
+        sctx.fill();
+        if (strokeMassas) sctx.stroke();
       }
     }
 
-    // 6. Batched Watercourses (4 strokes per minor tier, 6 strokes for main rivers)
-    const collectVisible = (list) => {
+    // 6. Batched Watercourses with Dynamic LOD & Fast Line Caps
+    const collectVisible = (list, minSpanPx) => {
       const vis = [];
+      const minSpanDeg = minSpanPx > 0 ? minSpanPx / s : 0;
       for (let i = 0; i < list.length; i++) {
         const f = list[i];
         if (!matchesFilter(f)) continue;
         const b = f._bbox;
         if (b[2] < vMinLon || b[0] > vMaxLon || b[3] < vMinLat || b[1] > vMaxLat) continue;
+        if (minSpanDeg > 0 && f._spanLon < minSpanDeg && f._spanLat < minSpanDeg) continue;
         vis.push(f);
       }
       return vis;
     };
 
-    const drawBatchedMinor = (list, styleKey, lw, minStepPx) => {
-      const vis = collectVisible(list);
+    const drawBatchedMinor = (list, styleKey, lw, minStepPx, minSpanPx) => {
+      const vis = collectVisible(list, minSpanPx);
       if (!vis.length) return vis;
       const buckets = new Map();
       for (let i = 0; i < vis.length; i++) {
@@ -814,8 +1114,10 @@
         buckets.get(key).arr.push(f);
       }
       sctx.lineWidth = lw;
-      sctx.lineCap = "round";
-      sctx.lineJoin = "round";
+      // Butt/miter avoids expensive round-cap/join tessellation on 50k+ thin stream vertices
+      sctx.lineCap = "butt";
+      sctx.lineJoin = "miter";
+      sctx.miterLimit = 2;
       for (const { rg, isInterm, arr } of buckets.values()) {
         const rStyle = getRegionStyle(rg, state.theme);
         traceLinesBatched(sctx, arr, proj, minStepPx);
@@ -828,13 +1130,25 @@
     };
 
     const visCorregos = state.filters.corregos
-      ? drawBatchedMinor(state.data.corregos, "cor", 0.8 * Math.min(1.4, 0.75 + zoom * 0.12), zoom < 2 ? 2.5 : 1.2)
+      ? drawBatchedMinor(
+          state.data.corregos,
+          "cor",
+          0.8 * Math.min(1.4, 0.75 + zoom * 0.12),
+          zoom < 1.5 ? 3.5 : (zoom < 2.5 ? 2.0 : 1.0),
+          zoom < 1.25 ? 2.4 : (zoom < 2.0 ? 1.2 : 0)
+        )
       : [];
     const visAfluentes = state.filters.afluentes
-      ? drawBatchedMinor(state.data.afluentes, "afl", 1.25 * Math.min(1.5, 0.8 + zoom * 0.14), zoom < 2 ? 2.0 : 1.0)
+      ? drawBatchedMinor(
+          state.data.afluentes,
+          "afl",
+          1.25 * Math.min(1.5, 0.8 + zoom * 0.14),
+          zoom < 1.5 ? 2.5 : (zoom < 2.5 ? 1.4 : 0.9),
+          zoom < 1.25 ? 1.6 : 0
+        )
       : [];
 
-    const visPrincipais = state.filters.principais ? collectVisible(state.data.principais) : [];
+    const visPrincipais = state.filters.principais ? collectVisible(state.data.principais, 0) : [];
     const isBR = state.scope === "BR";
     const visMajorPrincipais = [];
 
@@ -956,17 +1270,36 @@
           let any = false;
           for (let fi = 0; fi < list.length; fi++) {
             const f = list[fi];
-            for (let li = 0; li < f.l.length; li++) {
-              const line = f.l[li];
+            const flatLines = f._flatLines;
+            if (!f._meta) {
+              // Lightweight midpoint chevron for corregos (no cum array allocated)
+              for (let li = 0; li < flatLines.length; li++) {
+                const flat = flatLines[li];
+                const pts = flat.length >> 1;
+                if (pts < 2) continue;
+                const mi = (pts >> 1) * 2;
+                const pi = mi >= 2 ? mi - 2 : 0;
+                const ni = mi + 2 < flat.length ? mi + 2 : flat.length - 2;
+                const sx = cx + (flat[mi] - camLon) * sLon;
+                const sy = cy - (flat[mi + 1] - camLat) * s;
+                if (sx < -padX - 20 || sx > state.width + padX + 20 || sy < -padY - 20 || sy > state.height + padY + 20) continue;
+                const ang = Math.atan2(-(flat[ni + 1] - flat[pi + 1]), (flat[ni] - flat[pi]) * state.cosLat);
+                addChevronToPath(sctx, sx, sy, ang, size);
+                any = true;
+              }
+              continue;
+            }
+            for (let li = 0; li < flatLines.length; li++) {
+              const flat = flatLines[li];
               const { cum, total } = f._meta[li];
               if (total < minSegDeg) continue;
               const count = Math.max(1, Math.floor(total / arrowSpacingDeg));
               for (let k = 1; k <= count; k++) {
                 const dist = (k / (count + 1)) * total;
-                const [lon, lat, ang] = getPointAlongLine(line, cum, dist);
+                const [lon, lat, ang] = getPointAlongLine(flat, cum, dist);
                 const sx = cx + (lon - camLon) * sLon;
                 const sy = cy - (lat - camLat) * s;
-                if (sx < -20 || sx > state.width + 20 || sy < -20 || sy > state.height + 20) continue;
+                if (sx < -padX - 20 || sx > state.width + padX + 20 || sy < -padY - 20 || sy > state.height + padY + 20) continue;
                 addChevronToPath(sctx, sx, sy, ang, size);
                 any = true;
               }
@@ -996,21 +1329,23 @@
       for (const est of state.data.estados) {
         if (!est._labelCenter) {
           // Use largest ring so states with oceanic islands (e.g. ES, PE) center on the mainland
-          let mainRing = est.rings && est.rings[0];
+          const fRings = est._flatRings || [];
+          let mainFlat = fRings[0];
           let maxLen = 0;
-          for (const r of est.rings || []) {
-            if (r.length > maxLen) {
-              maxLen = r.length;
-              mainRing = r;
+          for (let ri = 0; ri < fRings.length; ri++) {
+            if (fRings[ri].length > maxLen) {
+              maxLen = fRings[ri].length;
+              mainFlat = fRings[ri];
             }
           }
-          if (mainRing && mainRing.length) {
+          if (mainFlat && mainFlat.length) {
             let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-            for (const p of mainRing) {
-              if (p[0] < minX) minX = p[0];
-              if (p[0] > maxX) maxX = p[0];
-              if (p[1] < minY) minY = p[1];
-              if (p[1] > maxY) maxY = p[1];
+            for (let i = 0; i < mainFlat.length; i += 2) {
+              const x = mainFlat[i], y = mainFlat[i + 1];
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
             }
             est._labelCenter = [(minX + maxX) * 0.5, (minY + maxY) * 0.5];
           } else if (est.bounds) {
@@ -1023,7 +1358,7 @@
         if (!est._labelCenter) continue;
         const sx = cx + (est._labelCenter[0] - camLon) * sLon;
         const sy = cy - (est._labelCenter[1] - camLat) * s;
-        if (sx < -20 || sx > state.width + 20 || sy < -20 || sy > state.height + 20) continue;
+        if (sx < -padX - 20 || sx > state.width + padX + 20 || sy < -padY - 20 || sy > state.height + padY + 20) continue;
         sctx.lineWidth = 2.8;
         sctx.strokeStyle = T.labelHalo;
         sctx.strokeText(est.sigla, sx, sy);
@@ -1049,20 +1384,20 @@
       sctx.textAlign = "center";
       sctx.textBaseline = "middle";
       const drawnBoxes = [];
-      const padX = isBR && zoom < 1.6 ? 26 : 12;
-      const padY = isBR && zoom < 1.6 ? 20 : 14;
+      const lblPadX = isBR && zoom < 1.6 ? 26 : 12;
+      const lblPadY = isBR && zoom < 1.6 ? 20 : 14;
       const tryLabel = (text, lon, lat, color, font) => {
         const sx = cx + (lon - camLon) * sLon;
         const sy = cy - (lat - camLat) * s;
-        if (sx < 30 || sx > state.width - 30 || sy < 70 || sy > state.height - 30) return;
-        sctx.font = font;
-        const w = sctx.measureText(text).width + padX;
-        const h = padY;
+        if (sx < -padX + 20 || sx > state.width + padX - 20 || sy < -padY + 20 || sy > state.height + padY - 20) return;
+        const w = getTextWidth(sctx, font, text) + lblPadX;
+        const h = lblPadY;
         for (let i = 0; i < drawnBoxes.length; i++) {
           const b = drawnBoxes[i];
           if (Math.abs(sx - b[0]) < (w + b[2]) * 0.5 && Math.abs(sy - b[1]) < (h + b[3]) * 0.5) return;
         }
         drawnBoxes.push([sx, sy, w, h]);
+        sctx.font = font;
         sctx.lineWidth = 3.2;
         sctx.strokeStyle = T.labelHalo;
         sctx.strokeText(text, sx, sy);
@@ -1088,44 +1423,66 @@
       }
     }
 
-    // 9. Urban Centers (Capital, Polos Regionais, Municípios)
+    // 9. Urban Centers (Batched markers into 3 draw passes + cached label measurement)
     if (state.filters.cidades) {
       const compactCapitals = isBR && zoom < 1.9;
       const visibleCities = [];
       const capitalDotBoxes = [];
+      const muniPts = [];
+      const poloPts = [];
+      const capPts = [];
+      const rCap = compactCapitals ? 3.8 : 6.0;
+      const rPolo = 4.2;
+      const rMuni = 2.8;
 
-      // Pass 1: draw markers first so labels render cleanly on top and avoid covering dots
-      for (const c of state.data.cidades) {
+      for (let i = 0; i < state.data.cidades.length; i++) {
+        const c = state.data.cidades[i];
         if (!cityMatchesFilter(c)) continue;
         const sx = cx + (c.lon - camLon) * sLon;
         const sy = cy - (c.lat - camLat) * s;
-        if (sx < -20 || sx > state.width + 20 || sy < -20 || sy > state.height + 20) continue;
+        if (sx < -padX - 20 || sx > state.width + padX + 20 || sy < -padY - 20 || sy > state.height + padY + 20) continue;
 
-        const r = c.tier === "capital" ? (compactCapitals ? 3.8 : 6.0) : (c.tier === "polo" ? 4.2 : 2.8);
-        const fill = c.tier === "capital" ? T.cityCapital : (c.tier === "polo" ? T.cityPolo : T.cityMuni);
+        const r = c.tier === "capital" ? rCap : (c.tier === "polo" ? rPolo : rMuni);
+        if (c.tier === "capital") {
+          capPts.push(sx, sy);
+          const pad = r + 3;
+          capitalDotBoxes.push([sx - pad, sy, pad * 2, pad * 2]);
+        } else if (c.tier === "polo") {
+          poloPts.push(sx, sy);
+        } else {
+          muniPts.push(sx, sy);
+        }
+        visibleCities.push({ c, sx, sy, r });
+      }
 
-        if (c.tier === "capital" && !compactCapitals) {
+      const drawBatchedDots = (pts, radius, fillCol, outerRing) => {
+        if (!pts.length) return;
+        if (outerRing) {
           sctx.beginPath();
-          sctx.arc(sx, sy, r + 4.0, 0, Math.PI * 2);
-          sctx.strokeStyle = fill;
+          const rr = radius + 4.0;
+          for (let i = 0; i < pts.length; i += 2) {
+            sctx.moveTo(pts[i] + rr, pts[i + 1]);
+            sctx.arc(pts[i], pts[i + 1], rr, 0, Math.PI * 2);
+          }
+          sctx.strokeStyle = fillCol;
           sctx.lineWidth = 1.5;
           sctx.stroke();
         }
-
         sctx.beginPath();
-        sctx.arc(sx, sy, r, 0, Math.PI * 2);
-        sctx.fillStyle = fill;
+        for (let i = 0; i < pts.length; i += 2) {
+          sctx.moveTo(pts[i] + radius, pts[i + 1]);
+          sctx.arc(pts[i], pts[i + 1], radius, 0, Math.PI * 2);
+        }
+        sctx.fillStyle = fillCol;
         sctx.fill();
         sctx.lineWidth = 1.5;
         sctx.strokeStyle = T.cityStroke;
         sctx.stroke();
+      };
 
-        visibleCities.push({ c, sx, sy, r });
-        if (c.tier === "capital") {
-          const pad = r + 3;
-          capitalDotBoxes.push([sx - pad, sy, pad * 2, pad * 2]);
-        }
-      }
+      drawBatchedDots(muniPts, rMuni, T.cityMuni, false);
+      drawBatchedDots(poloPts, rPolo, T.cityPolo, false);
+      drawBatchedDots(capPts, rCap, T.cityCapital, !compactCapitals);
 
       // Pass 2: draw labels (capitals prioritized, never dropped)
       sctx.textAlign = "left";
@@ -1151,10 +1508,10 @@
         const showName = c.tier === "capital" || (c.tier === "polo" && zoom >= 0.95) || (c.tier === "municipio" && zoom >= 2.3);
         if (!showName) continue;
 
-        sctx.font = c.tier === "capital"
+        const font = c.tier === "capital"
           ? (compactCapitals ? '600 10.5px "IBM Plex Sans", sans-serif' : '700 12px "IBM Plex Sans", sans-serif')
           : (c.tier === "polo" ? '600 10.5px "IBM Plex Sans", sans-serif' : '500 9.5px "IBM Plex Sans", sans-serif');
-        const textW = sctx.measureText(c.nome).width;
+        const textW = getTextWidth(sctx, font, c.nome);
         const lw = textW + 6;
         const lh = compactCapitals ? 12.5 : 13;
 
@@ -1212,6 +1569,7 @@
 
         if (!collides) {
           cityLabelBoxes.push([lx, ly, lw, lh]);
+          sctx.font = font;
           sctx.lineWidth = 3.2;
           sctx.strokeStyle = T.labelHalo;
           sctx.strokeText(c.nome, lx, ly);
@@ -1221,18 +1579,37 @@
       }
     }
 
-    // Store visible lists for fast dynamic particle pass
+    // Store visible lists & snapshot for GPU-transform interactive pan/zoom
     state._visPrincipais = visPrincipais;
     state._visMajorPrincipais = visMajorPrincipais;
     state._visAfluentes = visAfluentes;
+    state.staticSnap = {
+      lon: state.camera.lon,
+      lat: state.camera.lat,
+      zoom: state.camera.zoom,
+      cx,
+      cy,
+      s,
+      sLon,
+      padX,
+      padY,
+      padXDev,
+      padYDev,
+      staticW: state.staticW,
+      staticH: state.staticH,
+    };
     state.staticDirty = false;
     sctx.restore();
   }
 
+  // Reusable scratch buffers for zero-allocation particle rendering
+  const _particleHeadPts = [];
+  const _particleOutHead = [0, 0];
+
   function render() {
     const T = THEMES[state.theme];
 
-    // Smooth camera animation
+    // Smooth camera animation (uses instant GPU transform during flight, re-renders static on land)
     if (state.camera.animating) {
       const k = 0.14;
       state.camera.lon += (state.camera.targetLon - state.camera.lon) * k;
@@ -1247,27 +1624,57 @@
         state.camera.lat = state.camera.targetLat;
         state.camera.zoom = state.camera.targetZoom;
         state.camera.animating = false;
+        state.staticDirty = true;
       }
-      state.staticDirty = true;
       updateScaleBar();
     }
 
-    if (state.staticDirty) {
+    // Only re-render heavy static layers when not actively dragging/zooming/flying (or if no snapshot exists)
+    if (state.staticDirty && ((!state.isInteracting && !state.camera.animating) || !state.staticSnap)) {
       renderStatic();
     }
 
-    // 1. Instant GPU blit of cached static map (device pixels)
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(staticCanvas, 0, 0);
+    // 1. Instant GPU blit of cached static map (exact 1:1 copy when settled, affine transform when panning/zooming)
+    const snap = state.staticSnap;
+    const proj = getProjection();
+    const { s, sLon, cx, cy, camLon, camLat } = proj;
+
+    if (
+      snap &&
+      snap.zoom === state.camera.zoom &&
+      snap.lon === state.camera.lon &&
+      snap.lat === state.camera.lat &&
+      snap.cx === cx &&
+      snap.cy === cy
+    ) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(staticCanvas, snap.padXDev, snap.padYDev, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+    } else if (snap) {
+      const scale = state.camera.zoom / snap.zoom;
+      const newSnapCx = cx + (snap.lon - camLon) * sLon;
+      const newSnapCy = cy - (snap.lat - camLat) * s;
+      const oldSnapX = snap.cx + snap.padX;
+      const oldSnapY = snap.cy + snap.padY;
+      const dx = newSnapCx - oldSnapX * scale;
+      const dy = newSnapCy - oldSnapY * scale;
+      const dw = snap.staticW * scale;
+      const dh = snap.staticH * scale;
+
+      ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+      if (dx > 0 || dy > 0 || dx + dw < state.width || dy + dh < state.height) {
+        ctx.fillStyle = T.bg;
+        ctx.fillRect(0, 0, state.width, state.height);
+      }
+      ctx.drawImage(staticCanvas, dx, dy, dw, dh);
+    }
 
     // 2. Lightweight dynamic overlay (hover/selection + batched flow particles)
-    const hasParticles = state.filters.flowParticles;
+    // Pause particles during active pan/zoom/flyTo to guarantee 60 FPS gesture responsiveness
+    const hasParticles = state.filters.flowParticles && !state.isInteracting && !state.camera.animating;
     const hasHighlight = !!(state.selected || state.hovered);
     if (!hasParticles && !hasHighlight) return;
 
     const zoom = state.camera.zoom;
-    const proj = getProjection();
-    const { s, sLon, cx, cy, camLon, camLat } = proj;
 
     ctx.save();
     ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
@@ -1291,7 +1698,7 @@
         const est = hit.item;
         drawRings(
           ctx,
-          est.rings,
+          est,
           proj,
           hexToRgba(T.highlight, state.theme === "dark" ? 0.14 : 0.12),
           T.highlight,
@@ -1327,102 +1734,103 @@
       drawHighlightItem(state.hovered);
     }
 
-    // Batched animated fluid current pulses strictly following river polylines (never leaves the riverbed)
+    // Batched animated fluid current pulses (single traceSubLine pass, adaptive per-frame budget, zero allocations)
     if (hasParticles) {
       const isBR = state.scope === "BR";
-      const drawParticlesBatch = (visList, tierKind) => {
-        if (!visList || !visList.length) return;
-        const baseSp = isBR ? 2.5 : (tierKind === "principal" ? 0.56 : 0.36);
-        const spacingDeg = baseSp / Math.max(1, zoom * 0.7);
+      const mobile = isMobileViewport();
+      const [vpMinLon, vpMaxLat] = screenToLonLat(-16, -16);
+      const [vpMaxLon, vpMinLat] = screenToLonLat(state.width + 16, state.height + 16);
+      const totalBudget = mobile ? 180 : 480;
+      let remainingBudget = totalBudget;
+
+      const drawParticlesBatch = (visList, tierKind, maxTierPulses) => {
+        if (!visList || !visList.length || maxTierPulses <= 0) return 0;
         const minSegDeg = isBR ? (zoom < 1.4 ? 1.0 : (zoom < 2.2 ? 0.45 : 0.14)) : (zoom < 1.3 ? 0.22 : 0.08);
-        // Calm, fluid downstream drift speed
+
+        // Viewport-cull features first (lists are pre-sorted by _rank descending)
+        const byReg = new Map();
+        let visCount = 0;
+        const maxFeatures = mobile ? 55 : 160;
+        for (let fi = 0; fi < visList.length && visCount < maxFeatures; fi++) {
+          const f = visList[fi];
+          if (!f._meta || f._maxLineDeg < minSegDeg) continue;
+          const fb = f._bbox;
+          if (fb[2] < vpMinLon || fb[0] > vpMaxLon || fb[3] < vpMinLat || fb[1] > vpMaxLat) continue;
+          const rg = f.rg || "Paraná";
+          if (!byReg.has(rg)) byReg.set(rg, []);
+          byReg.get(rg).push(f);
+          visCount++;
+        }
+        if (!visCount) return 0;
+
+        // Dynamically scale spacing when many rivers are visible so budget spreads evenly
+        const baseSp = isBR ? 2.5 : (tierKind === "principal" ? 0.56 : 0.36);
+        const denseThresh = mobile ? 16 : 42;
+        const densityBoost = visCount > denseThresh ? Math.sqrt(visCount / denseThresh) : 1;
+        const spacingDeg = (baseSp / Math.max(1, zoom * 0.7)) * densityBoost;
         const baseSpeed = isBR ? 0.22 : (tierKind === "principal" ? 0.085 : 0.068);
         const offset = (state.flowPhase * baseSpeed) % spacingDeg;
 
         const isFarBR = isBR && zoom < 1.6;
-        // Convert desired screen-pixel pulse length into geographic degrees along the actual polyline
         const tailPx = isFarBR ? 8.5 : (tierKind === "principal" ? 13.0 : 8.0);
-        const headPx = isFarBR ? 3.2 : (tierKind === "principal" ? 4.5 : 2.8);
         const tailDeg = tailPx / s;
-        const headDeg = headPx / s;
-
-        // Visible, luminous pulse strictly inside the river channel
-        const pulseWidth = isFarBR ? 1.85 : (tierKind === "principal" ? 2.4 : 1.65);
+        const pulseWidth = isFarBR ? 1.85 : (tierKind === "principal" ? 2.35 : 1.6);
         const dotRadius = isFarBR ? 1.65 : (tierKind === "principal" ? 2.15 : 1.45);
         const baseAlpha = isFarBR ? 0.9 : 1.0;
 
-        const byReg = new Map();
-        for (let fi = 0; fi < visList.length; fi++) {
-          const f = visList[fi];
-          const rg = f.rg || "Paraná";
-          if (!byReg.has(rg)) byReg.set(rg, []);
-          byReg.get(rg).push(f);
-        }
-
+        let drawn = 0;
         ctx.save();
-        ctx.lineCap = "round";
-        ctx.lineJoin = "round";
+        ctx.lineCap = "butt";
+        ctx.lineJoin = "miter";
+        ctx.miterLimit = 2;
+
         for (const [reg, list] of byReg.entries()) {
+          if (drawn >= maxTierPulses) break;
           const rStyle = getRegionStyle(reg, state.theme);
           const col = rStyle.particle;
-          const headPts = [];
+          _particleHeadPts.length = 0;
 
-          // 1) Soft upstream fluid tail along the exact riverbed
+          // Single pass: trace fluid tail along exact riverbed & capture downstream tip coords directly
           ctx.strokeStyle = col;
-          ctx.lineWidth = pulseWidth * 0.95;
-          ctx.globalAlpha = baseAlpha * 0.52;
+          ctx.lineWidth = pulseWidth;
+          ctx.globalAlpha = baseAlpha * 0.68;
           ctx.beginPath();
           let any = false;
-          for (let fi = 0; fi < list.length; fi++) {
+          for (let fi = 0; fi < list.length && drawn < maxTierPulses; fi++) {
             const f = list[fi];
-            for (let li = 0; li < f.l.length; li++) {
-              const line = f.l[li];
-              const { cum, total } = f._meta[li];
+            const flatLines = f._flatLines;
+            const lBboxes = f._lineBboxes;
+            const meta = f._meta;
+            for (let li = 0; li < flatLines.length && drawn < maxTierPulses; li++) {
+              const { cum, total } = meta[li];
               if (total < minSegDeg) continue;
-              for (let dist = offset; dist < total; dist += spacingDeg) {
-                const d0 = Math.max(0, dist - tailDeg);
+              const bi = li * 4;
+              if (lBboxes[bi + 2] < vpMinLon || lBboxes[bi] > vpMaxLon || lBboxes[bi + 3] < vpMinLat || lBboxes[bi + 1] > vpMaxLat) continue;
+              const flat = flatLines[li];
+              for (let dist = offset; dist < total && drawn < maxTierPulses; dist += spacingDeg) {
+                const d0 = dist > tailDeg ? dist - tailDeg : 0;
                 if (dist - d0 < 1e-6) continue;
-                traceSubLine(ctx, line, cum, d0, dist, proj);
-                const [lon, lat] = getPointAlongLine(line, cum, dist);
-                const sx = cx + (lon - camLon) * sLon;
-                const sy = cy - (lat - camLat) * s;
+                traceSubLine(ctx, flat, cum, d0, dist, proj, _particleOutHead);
+                const sx = _particleOutHead[0];
+                const sy = _particleOutHead[1];
                 if (sx >= -10 && sx <= state.width + 10 && sy >= -10 && sy <= state.height + 10) {
-                  headPts.push(sx, sy);
+                  _particleHeadPts.push(sx, sy);
                 }
                 any = true;
+                drawn++;
               }
             }
           }
           if (!any) continue;
           ctx.stroke();
 
-          // 2) Bright downstream leading crest along the riverbed
-          ctx.strokeStyle = state.theme === "dark" ? "#ffffff" : col;
-          ctx.lineWidth = pulseWidth;
-          ctx.globalAlpha = baseAlpha * 0.96;
-          ctx.beginPath();
-          for (let fi = 0; fi < list.length; fi++) {
-            const f = list[fi];
-            for (let li = 0; li < f.l.length; li++) {
-              const line = f.l[li];
-              const { cum, total } = f._meta[li];
-              if (total < minSegDeg) continue;
-              for (let dist = offset; dist < total; dist += spacingDeg) {
-                const d0 = Math.max(0, dist - headDeg);
-                if (dist - d0 < 1e-6) continue;
-                traceSubLine(ctx, line, cum, d0, dist, proj);
-              }
-            }
-          }
-          ctx.stroke();
-
-          // 3) Crisp luminous droplet head at exact downstream tip
-          if (headPts.length) {
+          // Single fill pass: crisp luminous droplet head at exact downstream tip
+          if (_particleHeadPts.length) {
             ctx.fillStyle = state.theme === "dark" ? "#ffffff" : rStyle.main;
             ctx.globalAlpha = baseAlpha;
             ctx.beginPath();
-            for (let i = 0; i < headPts.length; i += 2) {
-              const hx = headPts[i], hy = headPts[i + 1];
+            for (let i = 0; i < _particleHeadPts.length; i += 2) {
+              const hx = _particleHeadPts[i], hy = _particleHeadPts[i + 1];
               ctx.moveTo(hx + dotRadius, hy);
               ctx.arc(hx, hy, dotRadius, 0, Math.PI * 2);
             }
@@ -1430,13 +1838,17 @@
           }
         }
         ctx.restore();
+        return drawn;
       };
 
       const particlePrincipais = (isBR && zoom < 1.9) || (!isBR && zoom < 1.35)
         ? state._visMajorPrincipais
         : state._visPrincipais;
-      drawParticlesBatch(particlePrincipais, "principal");
-      if (zoom >= 1.8) drawParticlesBatch(state._visAfluentes, "afluente");
+      const priBudget = Math.min(remainingBudget, mobile ? 140 : 360);
+      remainingBudget -= drawParticlesBatch(particlePrincipais, "principal", priBudget);
+      if (zoom >= 1.8 && remainingBudget > 0) {
+        drawParticlesBatch(state._visAfluentes, "afluente", remainingBudget);
+      }
     }
 
     ctx.restore();
@@ -1453,7 +1865,9 @@
     requestAnimationFrame((now) => {
       state.renderPending = false;
       state.lastFrame = now;
+      const t0 = performance.now();
       render();
+      state._lastRenderMs = performance.now() - t0;
     });
   }
 
@@ -1469,12 +1883,31 @@
 
   function animate(now) {
     state.rafId = null;
-    const dt = Math.min(0.05, (now - state.lastFrame) / 1000);
+    const isIdleParticlesOnly =
+      state.filters.flowParticles &&
+      !state.camera.animating &&
+      !state.isInteracting &&
+      !state.staticDirty;
+
+    if (isIdleParticlesOnly) {
+      const mobile = isMobileViewport();
+      if ((mobile || state._lastRenderMs > 18) && now - state._lastParticleTime < 33) {
+        if (needsContinuousLoop()) {
+          state.rafId = requestAnimationFrame(animate);
+        }
+        return;
+      }
+      state._lastParticleTime = now;
+    }
+
+    const dt = Math.min(0.06, (now - state.lastFrame) / 1000);
     state.lastFrame = now;
-    if (state.filters.flowParticles) {
+    if (state.filters.flowParticles && !state.isInteracting && !state.camera.animating) {
       state.flowPhase += dt * state.filters.flowSpeed;
     }
+    const t0 = performance.now();
     render();
+    state._lastRenderMs = performance.now() - t0;
     if (needsContinuousLoop()) {
       state.rafId = requestAnimationFrame(animate);
     }
@@ -1614,14 +2047,16 @@
         if (!matchesFilter(f)) continue;
         const b = f._bbox;
         if (lon < b[0] - padDeg || lon > b[2] + padDeg || lat < b[1] - padDeg || lat > b[3] + padDeg) continue;
-        const lines = f.l;
-        for (let li = 0; li < lines.length; li++) {
-          const line = lines[li];
-          let x1 = line[0][0] * state.cosLat;
-          let y1 = line[0][1];
-          for (let i = 1; i < line.length; i++) {
-            const x2 = line[i][0] * state.cosLat;
-            const y2 = line[i][1];
+        const flatLines = f._flatLines;
+        for (let li = 0; li < flatLines.length; li++) {
+          const flat = flatLines[li];
+          const len = flat.length;
+          if (len < 4) continue;
+          let x1 = flat[0] * state.cosLat;
+          let y1 = flat[1];
+          for (let i = 2; i < len; i += 2) {
+            const x2 = flat[i] * state.cosLat;
+            const y2 = flat[i + 1];
             const d2 = pointToSegDist2(pxLon, lat, x1, y1, x2, y2);
             if (d2 < bestD2) {
               bestD2 = d2;
@@ -1650,11 +2085,12 @@
 
     // 3. In Brazil view, allow hovering/clicking individual states
     if (state.scope === "BR" && state.data.estados && state.data.estados.length) {
-      const pointInRing = (px, py, ring) => {
+      const pointInFlatRing = (px, py, flat) => {
         let inside = false;
-        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-          const xi = ring[i][0], yi = ring[i][1];
-          const xj = ring[j][0], yj = ring[j][1];
+        const n = flat.length;
+        for (let i = 0, j = n - 2; i < n; j = i, i += 2) {
+          const xi = flat[i], yi = flat[i + 1];
+          const xj = flat[j], yj = flat[j + 1];
           const intersect = ((yi > py) !== (yj > py)) && (px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-12) + xi);
           if (intersect) inside = !inside;
         }
@@ -1664,8 +2100,9 @@
         const est = state.data.estados[i];
         const b = est.bounds;
         if (b && (lon < b.minLon || lon > b.maxLon || lat < b.minLat || lat > b.maxLat)) continue;
-        for (let ri = 0; ri < est.rings.length; ri++) {
-          if (pointInRing(lon, lat, est.rings[ri])) {
+        const fRings = est._flatRings || [];
+        for (let ri = 0; ri < fRings.length; ri++) {
+          if (pointInFlatRing(lon, lat, fRings[ri])) {
             return { type: "state", item: est };
           }
         }
@@ -2053,7 +2490,10 @@
         state.camera.lon = state.dragStart.lon - dx / (state.cosLat * s);
         state.camera.lat = state.dragStart.lat + dy / s;
         tooltip.classList.add("hidden");
-        invalidateStatic();
+        if (exceedsFarDragOverscan()) {
+          renderStatic();
+        }
+        markInteracting(100);
         return;
       }
 
@@ -2080,10 +2520,14 @@
     });
 
     window.addEventListener("mouseup", (e) => {
-      if (state.isDragging && state.dragStart && !state.dragStart.moved && e.target === canvas) {
-        const rect = canvas.getBoundingClientRect();
-        const hit = hitTest(e.clientX - rect.left, e.clientY - rect.top);
-        openInspector(hit);
+      if (state.isDragging && state.dragStart) {
+        if (!state.dragStart.moved && e.target === canvas) {
+          const rect = canvas.getBoundingClientRect();
+          const hit = hitTest(e.clientX - rect.left, e.clientY - rect.top);
+          openInspector(hit);
+        } else if (state.dragStart.moved) {
+          markInteracting(40);
+        }
       }
       state.isDragging = false;
       state.dragStart = null;
@@ -2093,6 +2537,7 @@
     let touchState = null;
     canvas.addEventListener("touchstart", (e) => {
       closeAllPopovers();
+      tooltip.classList.add("hidden");
       state.camera.animating = false;
       if (e.touches.length === 1) {
         const t = e.touches[0];
@@ -2117,7 +2562,10 @@
         const s = state.baseScale * state.camera.zoom;
         state.camera.lon = touchState.lon - dx / (state.cosLat * s);
         state.camera.lat = touchState.lat + dy / s;
-        invalidateStatic();
+        if (exceedsFarDragOverscan()) {
+          renderStatic();
+        }
+        markInteracting(100);
       } else if (touchState.mode === "pinch" && e.touches.length === 2) {
         e.preventDefault();
         const [t0, t1] = e.touches;
@@ -2129,7 +2577,7 @@
         state.camera.lon += touchState.mLon - lonAfter;
         state.camera.lat += touchState.mLat - latAfter;
         updateScaleBar();
-        invalidateStatic();
+        markInteracting(210);
       }
     }, { passive: false });
 
@@ -2139,6 +2587,8 @@
         const rect = canvas.getBoundingClientRect();
         const hit = hitTest(t.clientX - rect.left, t.clientY - rect.top, true);
         openInspector(hit);
+      } else if (touchState && (touchState.moved || touchState.mode === "pinch") && e.touches.length === 0) {
+        markInteracting(40);
       }
       if (e.touches.length === 0) touchState = null;
     });
@@ -2146,6 +2596,7 @@
     canvas.addEventListener("wheel", (e) => {
       e.preventDefault();
       state.camera.animating = false;
+      tooltip.classList.add("hidden");
       const rect = canvas.getBoundingClientRect();
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
@@ -2156,7 +2607,7 @@
       state.camera.lon += lonBefore - lonAfter;
       state.camera.lat += latBefore - latAfter;
       updateScaleBar();
-      invalidateStatic();
+      markInteracting(210);
     }, { passive: false });
 
     // Zoom buttons
@@ -2875,7 +3326,7 @@
     const lblPan = document.getElementById("lbl-pantanal");
     if (lblPan) lblPan.textContent = scope === "MS" ? "Pantanal e áreas alagadas" : "Áreas alagadas e várzeas";
 
-    const hasPan = Boolean(data.pantanal && data.pantanal.rings && data.pantanal.rings.length);
+    const hasPan = Boolean(data.pantanal && data.pantanal._flatRings && data.pantanal._flatRings.length);
     const rowHidro = document.getElementById("row-hidrogeo");
     if (rowHidro) rowHidro.classList.toggle("hidden", !data.hidrogeo.length);
     const rowPan = document.getElementById("row-pantanal");
@@ -2985,9 +3436,39 @@
         lat: (bounds.minLat + bounds.maxLat) * 0.5,
       };
 
-      prepareWatercourses(principais);
-      prepareWatercourses(afluentes);
-      prepareWatercourses(corregos);
+      prepareWatercourses(principais, true);
+      prepareWatercourses(afluentes, true);
+      prepareWatercourses(corregos, false);
+      // Pre-sort principais & afluentes by prominence so labels & particle budgets prioritize major trunks
+      principais.sort((a, b) => (b._rank || 0) - (a._rank || 0));
+      afluentes.sort((a, b) => (b._rank || 0) - (a._rank || 0));
+      preparePolygonObj(boundary);
+      preparePolygonObj(pantanal);
+      preparePolygonList(estados);
+      preparePolygonList(bacias);
+      preparePolygonList(massas);
+      preparePolygonList(hidrogeo);
+
+      // Determine once whether sub-basins extend outside the state boundary (only clip when needed)
+      let baciasNeedClip = false;
+      if (boundary && boundary._bbox && (!estados || !estados.length) && bacias.length) {
+        const bb = boundary._bbox;
+        const eps = 0.02;
+        for (let i = 0; i < bacias.length; i++) {
+          const b = bacias[i]._bbox;
+          if (b && (b[0] < bb[0] - eps || b[1] < bb[1] - eps || b[2] > bb[2] + eps || b[3] > bb[3] + eps)) {
+            baciasNeedClip = true;
+            break;
+          }
+        }
+      }
+      state._baciasNeedClip = baciasNeedClip;
+      state.staticSnap = null;
+      state.isInteracting = false;
+      if (state.interactTimer !== null) {
+        clearTimeout(state.interactTimer);
+        state.interactTimer = null;
+      }
 
       // Normalize city tiers per state: true state capital + up to 5 main regional polos
       if (scope !== "BR" && Array.isArray(cidades) && cidades.length) {
